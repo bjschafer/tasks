@@ -5,22 +5,32 @@ const LINKS: { to: string; label: string; matches: string[] }[] = [
   { to: "/backlog", label: "Backlog", matches: ["backlog", "item"] },
   { to: "/review", label: "Review", matches: ["review"] },
   { to: "/add", label: "Add", matches: ["add"] },
-  { to: "/help", label: "Help", matches: ["help"] },
 ];
 
+/**
+ * Bottom tab bar on phones, top bar aligned to the content column on wider
+ * screens (CSS decides). Help sits apart from the four working screens: a
+ * small "?" on phones, a right-aligned link on desktop.
+ */
 export function Nav() {
   const { route } = useRouter();
+  const cls = (active: boolean, extra = "") =>
+    `nav-link${active ? " active" : ""}${extra ? ` ${extra}` : ""}`;
   return (
-    <nav className="bottom-nav">
-      {LINKS.map((link) => (
-        <Link
-          key={link.to}
-          to={link.to}
-          className={link.matches.includes(route.name) ? "nav-link active" : "nav-link"}
-        >
-          {link.label}
+    <nav className="app-nav">
+      <div className="nav-inner">
+        {LINKS.map((link) => (
+          <Link key={link.to} to={link.to} className={cls(link.matches.includes(route.name))}>
+            {link.label}
+          </Link>
+        ))}
+        <Link to="/help" className={cls(route.name === "help", "nav-help")} aria-label="Help">
+          <span className="nav-help-short" aria-hidden="true">
+            ?
+          </span>
+          <span className="nav-help-long">Help</span>
         </Link>
-      ))}
+      </div>
     </nav>
   );
 }

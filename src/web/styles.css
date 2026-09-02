@@ -475,22 +475,30 @@ dialog.picker-dialog::backdrop {
 }
 
 /* Bottom nav */
-.bottom-nav {
+/* Phones: fixed tab bar along the bottom. */
+.app-nav {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  display: flex;
   background: var(--surface);
   border-top: 1px solid var(--border);
   padding-bottom: var(--safe-bottom);
   padding-left: var(--safe-left);
   padding-right: var(--safe-right);
+  z-index: 10;
+}
+
+.nav-inner {
+  display: flex;
+  align-items: stretch;
 }
 
 .nav-link {
   flex: 1;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 12px 4px;
   min-height: var(--tap-min);
   color: var(--text-dim);
@@ -504,6 +512,62 @@ dialog.picker-dialog::backdrop {
 
 .nav-link.active {
   color: var(--accent);
+}
+
+.nav-help {
+  flex: 0 0 52px;
+  font-size: 1.1em;
+}
+
+.nav-help-long {
+  display: none;
+}
+
+/* Wider screens: a top bar the same width as the content column. */
+@media (min-width: 720px) {
+  .app-nav {
+    position: sticky;
+    top: 0;
+    bottom: auto;
+    border-top: none;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0;
+  }
+
+  .nav-inner {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 0 8px;
+    gap: 4px;
+  }
+
+  .nav-link {
+    flex: 0 0 auto;
+    padding: 14px 12px;
+    border-bottom: 2px solid transparent;
+  }
+
+  .nav-link.active {
+    border-bottom-color: var(--accent);
+  }
+
+  .nav-help {
+    flex: 0 0 auto;
+    margin-left: auto;
+    font-size: 0.9em;
+  }
+
+  .nav-help-short {
+    display: none;
+  }
+
+  .nav-help-long {
+    display: inline;
+  }
+
+  .app-main {
+    padding-bottom: 24px;
+  }
 }
 
 /* Toasts */

@@ -125,10 +125,10 @@ function Shell() {
 
   return (
     <AppContext.Provider value={appContextValue}>
+      <Nav />
       <main className="app-main">
         <Screens />
       </main>
-      <Nav />
     </AppContext.Provider>
   );
 }
