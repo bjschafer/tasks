@@ -71,7 +71,7 @@ export function getMe(): Promise<Me> {
 }
 
 export function getUsers(): Promise<UsersResponse> {
-  return request<UsersResponse>("GET", "/users");
+  return request<UsersResponse>("/users");
 }
 
 export function patchMe(body: PatchMeBody): Promise<Me> {
