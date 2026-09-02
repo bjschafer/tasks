@@ -95,7 +95,7 @@ export function QuickAdd() {
         {me.role === "member" && (
           <label className="checkbox-row">
             <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
-            Share with housemate
+            Share with Tony
           </label>
         )}
         <div className="dialog-actions">

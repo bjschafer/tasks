@@ -149,7 +149,7 @@ export function ItemDetail({ id }: Props) {
         {me.role === "member" && (
           <label className="checkbox-row">
             <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
-            Share with housemate
+            Share with Tony
           </label>
         )}
         <div className="dialog-actions">
@@ -161,7 +161,7 @@ export function ItemDetail({ id }: Props) {
       <section className="detail-facts">
         <p>State: {detail.state}</p>
         <p>Assignee: {personName(detail.assignee)}</p>
-        <p>{detail.scope === "all" ? "Shared with housemate" : "Household only"}</p>
+        <p>{detail.scope === "all" ? "Shared with Tony" : "Household only"}</p>
         {detail.is_look && <p>This is a look.</p>}
         {detail.found && <p>Found: {detail.found}</p>}
         {detail.spawned_from && (
