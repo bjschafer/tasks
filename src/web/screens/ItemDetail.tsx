@@ -23,7 +23,7 @@ function splitDueAt(dueAt: string | null): { date: string; time: string; hasTime
 }
 
 export function ItemDetail({ id }: Props) {
-  const { personName, reportError } = useApp();
+  const { me, personName, reportError } = useApp();
   const { navigate } = useRouter();
   const [detail, setDetail] = useState<ItemDetailResponse | null>(null);
   const [title, setTitle] = useState("");
@@ -32,6 +32,7 @@ export function ItemDetail({ id }: Props) {
   const [dueDate, setDueDate] = useState("");
   const [dueTime, setDueTime] = useState("");
   const [hasTime, setHasTime] = useState(false);
+  const [shared, setShared] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => {
@@ -45,6 +46,7 @@ export function ItemDetail({ id }: Props) {
         setDueDate(split.date);
         setDueTime(split.time);
         setHasTime(split.hasTime);
+        setShared(d.scope === "all");
       })
       .catch((err: unknown) => reportError(err));
   }, [id, reportError]);
@@ -66,7 +68,13 @@ export function ItemDetail({ id }: Props) {
       due_at = dueDate;
     }
     try {
-      await patchItem(id, { title, note, size: size === "" ? null : size, due_at });
+      await patchItem(id, {
+        title,
+        note,
+        size: size === "" ? null : size,
+        due_at,
+        scope: shared ? "all" : "household",
+      });
       load();
     } catch (err) {
       reportError(err);
@@ -129,6 +137,12 @@ export function ItemDetail({ id }: Props) {
             </label>
           )}
         </fieldset>
+        {me.role === "member" && (
+          <label className="checkbox-row">
+            <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
+            Share with housemate
+          </label>
+        )}
         <div className="dialog-actions">
           <button type="submit" disabled={saving}>
             Save
@@ -138,7 +152,7 @@ export function ItemDetail({ id }: Props) {
       <section className="detail-facts">
         <p>State: {detail.state}</p>
         <p>Assignee: {personName(detail.assignee)}</p>
-        <p>Scope: {detail.scope}</p>
+        <p>{detail.scope === "all" ? "Shared with housemate" : "Household only"}</p>
         {detail.is_look && <p>This is a look.</p>}
         {detail.found && <p>Found: {detail.found}</p>}
       </section>

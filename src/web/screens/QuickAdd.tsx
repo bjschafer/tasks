@@ -9,11 +9,12 @@ import { useRouter } from "../router";
  * share_target.action = "/add"): title/text/url arrive as query params.
  */
 export function QuickAdd() {
-  const { reportError } = useApp();
+  const { me, reportError } = useApp();
   const { navigate } = useRouter();
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [shared, setShared] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [viaShare] = useState(() => {
@@ -35,6 +36,7 @@ export function QuickAdd() {
     setTitle("");
     setNote("");
     setDueDate("");
+    setShared(false);
     setSubmitted(false);
   };
 
@@ -46,6 +48,7 @@ export function QuickAdd() {
         title,
         note: note || undefined,
         due_at: dueDate || undefined,
+        scope: shared ? "all" : "household",
         source: viaShare ? "share" : "web",
       });
       setSubmitted(true);
@@ -89,6 +92,12 @@ export function QuickAdd() {
           Due date
           <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </label>
+        {me.role === "member" && (
+          <label className="checkbox-row">
+            <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
+            Share with housemate
+          </label>
+        )}
         <div className="dialog-actions">
           <button type="submit" disabled={submitting}>
             Add

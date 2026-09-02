@@ -103,9 +103,9 @@ export function Help() {
       <section>
         <h2>Who sees what</h2>
         <p>
-          Household items are visible to both of us. Items with the scope set to "All" are also
-          visible to anyone else who has been given access, and that is the only kind they can see
-          or create.
+          Items are household only unless you tick <strong>Share with housemate</strong> when adding
+          or editing one. Shared items show a "Shared" badge. A housemate sees and creates only
+          shared items, and can hand them back to "Anyone" but not to a specific person.
         </p>
       </section>
     </div>
