@@ -10,6 +10,7 @@ Toolchain is **bun**. Tests run on **vitest** inside the Workers runtime (`@clou
 
 ```bash
 bun install
+bun run db:migrate:local  # once, and after adding a migration: local D1 schema for dev
 bun run dev            # vite dev server on :5173, Worker runs inside it (needs .dev.vars, see .dev.vars.example)
 bun run build          # vite build -> dist/client + dist/tasks
 bun run typecheck      # web + worker tsconfigs; the primary gate
