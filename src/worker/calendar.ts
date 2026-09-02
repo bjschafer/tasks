@@ -22,9 +22,13 @@ function config(env: Env): CalendarConfig | null {
   };
 }
 
+// Fastmail's settings page hands out the collection URL with a doubled slash
+// after the host and no trailing slash; the server answers 405 to a PUT under
+// that form, so normalise it rather than making the operator retype it.
 function eventUrl(baseUrl: string, uid: string): string {
-  const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
-  return `${base}${uid}.ics`;
+  const url = new URL(baseUrl);
+  url.pathname = url.pathname.replace(/\/{2,}/g, "/").replace(/\/?$/, "/");
+  return new URL(`${uid}.ics`, url).toString();
 }
 
 function authHeader(cfg: CalendarConfig): string {
@@ -183,3 +187,6 @@ export async function writeThroughCalendar(
   }).run();
   return { item, failed: true, message: result.message };
 }
+
+/** Exposed for tests only. */
+export const eventUrlForTest = eventUrl;

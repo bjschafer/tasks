@@ -118,3 +118,15 @@ describe("calendar write-through (spec §8)", () => {
     expect(await res.json()).toMatchObject({ error: "calendar_failed" });
   });
 });
+
+describe("eventUrl normalisation", () => {
+  it("collapses doubled slashes and adds the trailing slash Fastmail omits", async () => {
+    const { eventUrlForTest } = await import("../src/worker/calendar");
+    expect(
+      eventUrlForTest("https://caldav.fastmail.com//dav/calendars/user/u@x.com/abc", "01ID"),
+    ).toBe("https://caldav.fastmail.com/dav/calendars/user/u@x.com/abc/01ID.ics");
+    expect(eventUrlForTest("https://caldav.test/cal/", "01ID")).toBe(
+      "https://caldav.test/cal/01ID.ics",
+    );
+  });
+});
