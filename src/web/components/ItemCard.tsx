@@ -11,14 +11,16 @@ interface Props {
 }
 
 /**
- * Compact row used by Now and Backlog. Looks get a badge and the 15-minute
- * rule; ownership is colour-coded so a mixed list reads at a glance: mine
- * carries an accent stripe, "Anyone" is amber with a dashed border, and
- * someone else's shows their name.
+ * Compact row used by Now, Backlog and Done. Looks get a badge and the
+ * 15-minute rule; ownership is colour-coded so a mixed list reads at a
+ * glance: mine carries an accent stripe, "Anyone" is amber with a dashed
+ * border, and someone else's shows their name. A finished item shows how it
+ * ended and when, instead of its age and the rule it no longer has to follow.
  */
 export function ItemCard({ item, actions }: Props) {
   const { me, personName } = useApp();
   const owner = item.assignee === ANYONE ? "anyone" : item.assignee === me.email ? "me" : "other";
+  const finished = item.state === "done" || item.state === "dropped";
   return (
     <li className={`item-card assignee-${owner}`}>
       <div className="item-card-main">
@@ -26,14 +28,25 @@ export function ItemCard({ item, actions }: Props) {
           {item.title}
         </Link>
         <div className="item-meta">
+          {item.state === "done" && <span className="badge badge-done">Done</span>}
+          {item.state === "dropped" && <span className="badge badge-dropped">Dropped</span>}
           {item.is_look && <span className="badge badge-look">Look</span>}
           <span className="item-size">{sizeLabel(item.size)}</span>
           {owner === "anyone" && <span className="badge badge-anyone">Anyone</span>}
           {owner === "other" && <span className="badge">{personName(item.assignee)}</span>}
           {me.role === "member" && item.scope === "all" && <span className="badge">Shared</span>}
-          <span className="item-age">Added {relativeTime(item.created_at)}</span>
+          <span className="item-age">
+            {finished
+              ? `${item.state === "done" ? "Completed" : "Dropped"} ${relativeTime(
+                  item.completed_at ?? item.updated_at,
+                )}`
+              : `Added ${relativeTime(item.created_at)}`}
+          </span>
         </div>
-        {item.is_look && <p className="look-rule">15 minutes, then write down what you found.</p>}
+        {item.is_look && !finished && (
+          <p className="look-rule">15 minutes, then write down what you found.</p>
+        )}
+        {finished && item.found && <p className="item-found">Found: {item.found}</p>}
       </div>
       {actions && <div className="item-card-actions">{actions}</div>}
     </li>

@@ -7,6 +7,7 @@ import { ToastProvider, useToast } from "./components/Toast";
 import { describeError } from "./format";
 import { RouterProvider, useRouter } from "./router";
 import { Backlog } from "./screens/Backlog";
+import { Done } from "./screens/Done";
 import { Help } from "./screens/Help";
 import { ItemDetail } from "./screens/ItemDetail";
 import { Now } from "./screens/Now";
@@ -40,6 +41,8 @@ function Screens() {
       return <Backlog />;
     case "review":
       return <Review />;
+    case "done":
+      return <Done />;
     case "item":
       return <ItemDetail id={route.id} />;
     case "add":

@@ -115,6 +115,12 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
+.screen-caption {
+  margin: -8px 0 16px;
+  color: var(--text-dim);
+  font-size: 0.875em;
+}
+
 .empty-state {
   color: var(--text-dim);
   text-align: center;
@@ -143,7 +149,7 @@ button {
   font-weight: 500;
 }
 
-button:not(.secondary):not(.danger):not(.chip):not(.picker-cancel):not(.nav-link) {
+button:not(.secondary):not(.danger):not(.chip):not(.picker-cancel):not(.nav-link):not(.back-link) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
@@ -218,6 +224,16 @@ button:disabled {
   color: var(--anyone-text);
 }
 
+.badge-done {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.badge-dropped {
+  background: var(--surface-raised);
+  color: var(--text-dim);
+}
+
 /* Ownership at a glance: mine is striped in the accent, unclaimed is amber and dashed. */
 .item-card.assignee-me {
   border-left: 4px solid var(--accent);
@@ -226,6 +242,12 @@ button:disabled {
 .item-card.assignee-anyone {
   border-style: dashed;
   border-color: var(--anyone);
+}
+
+.item-found {
+  margin: 4px 0 0;
+  font-size: 0.875em;
+  color: var(--text-dim);
 }
 
 .look-rule {
@@ -400,13 +422,23 @@ textarea {
   font-size: 0.9em;
 }
 
+/* A text link, not a button: the accent fill above would make it the loudest
+   thing on the screen. Padded out to a full tap target all the same. */
 .back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: none;
   border: none;
   color: var(--accent);
-  padding: 0;
-  min-height: auto;
-  margin-bottom: 16px;
+  padding: 0 12px 0 0;
+  min-height: var(--tap-min);
+  margin-bottom: 8px;
+  font-size: 0.95em;
+}
+
+.back-link:hover {
+  text-decoration: underline;
 }
 
 .detail-facts {

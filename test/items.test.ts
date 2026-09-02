@@ -101,6 +101,56 @@ describe("GET /items", () => {
     const { items } = (await res.json()) as ItemsResponse;
     expect(items.some((i) => i.assignee === JACKIE)).toBe(true);
   });
+
+  it("done view returns completed and dropped items, newest first", async () => {
+    const first = await api("POST", "/items", { title: "done first" }, await as(BRAXTON));
+    const firstItem = (await first.json()) as Item;
+    await api("POST", `/items/${firstItem.id}/complete`, {}, await as(BRAXTON));
+
+    const second = await api("POST", "/items", { title: "dropped second" }, await as(BRAXTON));
+    const secondItem = (await second.json()) as Item;
+    await api(
+      "POST",
+      `/items/${secondItem.id}/drop`,
+      { reason: "not worth it" },
+      await as(BRAXTON),
+    );
+
+    const open = await api("POST", "/items", { title: "still open" }, await as(BRAXTON));
+    const openItem = (await open.json()) as Item;
+
+    const res = await api("GET", "/items?view=done", undefined, await as(BRAXTON));
+    expect(res.status).toBe(200);
+    const { items } = (await res.json()) as ItemsResponse;
+    const ids = items.map((i) => i.id);
+    expect(ids).toContain(firstItem.id);
+    expect(ids).toContain(secondItem.id);
+    expect(ids).not.toContain(openItem.id);
+    expect(ids.indexOf(secondItem.id)).toBeLessThan(ids.indexOf(firstItem.id));
+    expect(items.every((i) => i.state === "done" || i.state === "dropped")).toBe(true);
+    expect(items.every((i) => i.completed_at !== null)).toBe(true);
+  });
+
+  it("done view can be narrowed to one assignee", async () => {
+    const mine = await api("POST", "/items", { title: "my finished" }, await as(BRAXTON));
+    const mineItem = (await mine.json()) as Item;
+    await api("POST", `/items/${mineItem.id}/drop`, {}, await as(BRAXTON));
+
+    const hers = await api(
+      "POST",
+      "/items",
+      { title: "her finished", assignee: JACKIE },
+      await as(BRAXTON),
+    );
+    const hersItem = (await hers.json()) as Item;
+    await api("POST", `/items/${hersItem.id}/drop`, {}, await as(BRAXTON));
+
+    const res = await api("GET", "/items?view=done&assignee=me", undefined, await as(BRAXTON));
+    const { items } = (await res.json()) as ItemsResponse;
+    expect(items.every((i) => i.assignee === BRAXTON)).toBe(true);
+    expect(items.map((i) => i.id)).toContain(mineItem.id);
+    expect(items.map((i) => i.id)).not.toContain(hersItem.id);
+  });
 });
 
 describe("GET /items/:id", () => {

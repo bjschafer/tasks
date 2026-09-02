@@ -10,6 +10,7 @@ export type Route =
   | { name: "now" }
   | { name: "backlog" }
   | { name: "review" }
+  | { name: "done" }
   | { name: "item"; id: string }
   | { name: "add" }
   | { name: "help" }
@@ -19,6 +20,7 @@ function parse(pathname: string): Route {
   if (pathname === "/") return { name: "now" };
   if (pathname === "/backlog") return { name: "backlog" };
   if (pathname === "/review") return { name: "review" };
+  if (pathname === "/done") return { name: "done" };
   if (pathname === "/add") return { name: "add" };
   if (pathname === "/help") return { name: "help" };
   const match = /^\/items\/([^/]+)$/.exec(pathname);
@@ -29,7 +31,11 @@ function parse(pathname: string): Route {
 interface RouterState {
   route: Route;
   navigate: (path: string, opts?: { replace?: boolean }) => void;
+  /** Step back if we got here in-app, else go to `fallback`. */
+  back: (fallback: string) => void;
 }
+
+const APP_ENTRY = { appNav: true };
 
 const RouterContext = createContext<RouterState | null>(null);
 
@@ -43,12 +49,20 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const navigate = (path: string, opts?: { replace?: boolean }) => {
-    if (opts?.replace) window.history.replaceState(null, "", path);
-    else window.history.pushState(null, "", path);
+    // The marker says the entry is ours, so history.back() lands on another
+    // app screen rather than whatever was open before the PWA.
+    if (opts?.replace) window.history.replaceState(APP_ENTRY, "", path);
+    else window.history.pushState(APP_ENTRY, "", path);
     setRoute(parse(path));
   };
 
-  const value = useMemo(() => ({ route, navigate }), [route]);
+  const back = (fallback: string) => {
+    const state = window.history.state as { appNav?: boolean } | null;
+    if (state?.appNav) window.history.back();
+    else navigate(fallback, { replace: true });
+  };
+
+  const value = useMemo(() => ({ route, navigate, back }), [route]);
 
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }

@@ -5,11 +5,12 @@ const LINKS: { to: string; label: string; matches: string[] }[] = [
   { to: "/backlog", label: "Backlog", matches: ["backlog", "item"] },
   { to: "/review", label: "Review", matches: ["review"] },
   { to: "/add", label: "Add", matches: ["add"] },
+  { to: "/done", label: "Done", matches: ["done"] },
 ];
 
 /**
  * Bottom tab bar on phones, top bar aligned to the content column on wider
- * screens (CSS decides). Help sits apart from the four working screens: a
+ * screens (CSS decides). Help sits apart from the five working screens: a
  * small "?" on phones, a right-aligned link on desktop.
  */
 export function Nav() {

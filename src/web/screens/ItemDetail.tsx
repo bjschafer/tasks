@@ -25,7 +25,7 @@ function splitDueAt(dueAt: string | null): { date: string; time: string; hasTime
 
 export function ItemDetail({ id }: Props) {
   const { me, personName, reportError } = useApp();
-  const { navigate } = useRouter();
+  const { navigate, back } = useRouter();
   const [detail, setDetail] = useState<ItemDetailResponse | null>(null);
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
@@ -95,8 +95,8 @@ export function ItemDetail({ id }: Props) {
 
   return (
     <div className="screen">
-      <button type="button" className="back-link" onClick={() => navigate("/backlog")}>
-        Back
+      <button type="button" className="back-link" onClick={() => back("/backlog")}>
+        <span aria-hidden="true">&#8249;</span> Back
       </button>
       {(detail.state === "backlog" || detail.state === "now") && (
         <div className="dialog-actions">
