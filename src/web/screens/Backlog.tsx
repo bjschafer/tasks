@@ -26,7 +26,7 @@ import { usePolling, usePromoteFlow } from "../hooks";
 type Filter = "default" | "mine" | "anyone" | string;
 
 export function Backlog() {
-  const { me, refreshMe, reportError } = useApp();
+  const { me, users, refreshMe, reportError } = useApp();
   const { data, refetch } = usePolling(() => getItems({ view: "backlog" }), []);
   const allItems = useMemo(() => data?.items ?? [], [data]);
 
@@ -41,15 +41,7 @@ export function Backlog() {
     refreshMe();
   });
 
-  // Derived from what's loaded, not hard-coded (spec: derive people from items' assignees + /me).
-  const people = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of allItems) {
-      if (item.assignee !== ANYONE) set.add(item.assignee);
-    }
-    set.delete(me.email);
-    return Array.from(set).sort();
-  }, [allItems, me.email]);
+  const others = useMemo(() => users.filter((u) => u.email !== me.email), [users, me.email]);
 
   const visible = useMemo(() => {
     let items: Item[];
@@ -152,14 +144,14 @@ export function Backlog() {
         >
           Anyone
         </button>
-        {people.map((email) => (
+        {others.map(({ email, name }) => (
           <button
             key={email}
             type="button"
             className={filter === email ? "chip active" : "chip"}
             onClick={() => setFilter(email)}
           >
-            {email}
+            {name}
           </button>
         ))}
       </div>
@@ -207,7 +199,7 @@ export function Backlog() {
       <ReassignDialog
         open={reassignTarget !== null}
         meEmail={me.email}
-        people={people}
+        users={users}
         onSelect={handleReassign}
         onClose={() => setReassignTarget(null)}
       />

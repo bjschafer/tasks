@@ -14,7 +14,7 @@ import { usePromoteFlow } from "../hooks";
  * this session and stop (show "Review done") if the API starts repeating it.
  */
 export function Review() {
-  const { refreshMe, reportError } = useApp();
+  const { personName, refreshMe, reportError } = useApp();
   const [current, setCurrent] = useState<Item | null>(null);
   const [remaining, setRemaining] = useState(0);
   const [done, setDone] = useState(false);
@@ -105,7 +105,7 @@ export function Review() {
         <h2>{current.title}</h2>
         {current.note && <p className="review-note">{current.note}</p>}
         <p className="review-meta">
-          {ageDays(current.created_at)} days old, assigned to {current.assignee}
+          {ageDays(current.created_at)} days old, assigned to {personName(current.assignee)}
         </p>
       </div>
       <div className="review-actions">

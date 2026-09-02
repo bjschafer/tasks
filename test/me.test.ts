@@ -1,4 +1,4 @@
-import type { Item, Me } from "../src/shared/api";
+import type { Item, Me, UsersResponse } from "../src/shared/api";
 import { describe, expect, it } from "vitest";
 import { api, as } from "./helpers";
 
@@ -43,5 +43,25 @@ describe("PATCH /me", () => {
   it("rejects a non-object prefs value", async () => {
     const res = await api("PATCH", "/me", { prefs: "not an object" }, await as(BRAXTON));
     expect(res.status).toBe(400);
+  });
+});
+
+describe("GET /users", () => {
+  it("lists every seeded user for a member, even before they have signed in", async () => {
+    const res = await api("GET", "/users", undefined, await as(BRAXTON));
+    expect(res.status).toBe(200);
+    const { users } = (await res.json()) as UsersResponse;
+    expect(users.map((u) => u.email).sort()).toEqual([
+      "anthony@tmaggio.net",
+      BRAXTON,
+      "jacqueline.schafer@cmdcentral.xyz",
+    ]);
+    expect(users.find((u) => u.email === "jacqueline.schafer@cmdcentral.xyz")?.name).toBe("Jackie");
+  });
+
+  it("lists only the guest themself for a guest", async () => {
+    const res = await api("GET", "/users", undefined, await as("anthony@tmaggio.net"));
+    const { users } = (await res.json()) as UsersResponse;
+    expect(users.map((u) => u.email)).toEqual(["anthony@tmaggio.net"]);
   });
 });

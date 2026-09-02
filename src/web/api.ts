@@ -24,6 +24,7 @@ import type {
   ReassignBody,
   ReviewNextResponse,
   StatsResponse,
+  UsersResponse,
 } from "../shared/api";
 
 const BASE = "/api/v1";
@@ -67,6 +68,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export function getMe(): Promise<Me> {
   return request<Me>("/me");
+}
+
+export function getUsers(): Promise<UsersResponse> {
+  return request<UsersResponse>("GET", "/users");
 }
 
 export function patchMe(body: PatchMeBody): Promise<Me> {

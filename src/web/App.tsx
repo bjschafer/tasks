@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import type { Me } from "../shared/api";
-import { ApiRequestError, getMe } from "./api";
+import { ANYONE } from "../shared/api";
+import type { Me, UserSummary } from "../shared/api";
+import { ApiRequestError, getMe, getUsers } from "./api";
 import { Nav } from "./components/Nav";
 import { ToastProvider, useToast } from "./components/Toast";
 import { describeError } from "./format";
@@ -14,6 +15,10 @@ import { Review } from "./screens/Review";
 
 interface AppContextValue {
   me: Me;
+  /** Everyone the API says this user may assign to (members: all, guests: self). */
+  users: UserSummary[];
+  /** Display name for an assignee email, or "Anyone". Falls back to the email. */
+  personName: (email: string) => string;
   refreshMe: () => void;
   reportError: (err: unknown) => void;
 }
@@ -49,13 +54,15 @@ function Screens() {
 function Shell() {
   const toast = useToast();
   const [me, setMe] = useState<Me | null>(null);
+  const [users, setUsers] = useState<UserSummary[]>([]);
   const [unauthorized, setUnauthorized] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
   const loadMe = useCallback(() => {
-    getMe()
-      .then((m) => {
+    Promise.all([getMe(), getUsers()])
+      .then(([m, u]) => {
         setMe(m);
+        setUsers(u.users);
         setUnauthorized(false);
         setLoadError(false);
       })
@@ -92,9 +99,17 @@ function Shell() {
     [toast],
   );
 
+  const personName = useCallback(
+    (email: string) => {
+      if (email === ANYONE) return "Anyone";
+      return users.find((u) => u.email === email)?.name ?? email;
+    },
+    [users],
+  );
+
   const appContextValue = useMemo<AppContextValue | null>(
-    () => (me ? { me, refreshMe: loadMe, reportError } : null),
-    [me, loadMe, reportError],
+    () => (me ? { me, users, personName, refreshMe: loadMe, reportError } : null),
+    [me, users, personName, loadMe, reportError],
   );
 
   if (unauthorized) {

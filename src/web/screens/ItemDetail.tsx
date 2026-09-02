@@ -23,7 +23,7 @@ function splitDueAt(dueAt: string | null): { date: string; time: string; hasTime
 }
 
 export function ItemDetail({ id }: Props) {
-  const { reportError } = useApp();
+  const { personName, reportError } = useApp();
   const { navigate } = useRouter();
   const [detail, setDetail] = useState<ItemDetailResponse | null>(null);
   const [title, setTitle] = useState("");
@@ -137,7 +137,7 @@ export function ItemDetail({ id }: Props) {
       </form>
       <section className="detail-facts">
         <p>State: {detail.state}</p>
-        <p>Assignee: {detail.assignee}</p>
+        <p>Assignee: {personName(detail.assignee)}</p>
         <p>Scope: {detail.scope}</p>
         {detail.is_look && <p>This is a look.</p>}
         {detail.found && <p>Found: {detail.found}</p>}

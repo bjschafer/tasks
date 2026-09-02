@@ -1,4 +1,4 @@
-import type { PatchMeBody } from "../shared/api";
+import type { PatchMeBody, Role, UserSummary } from "../shared/api";
 import { type AppContext, getUserRow, parseJsonBody } from "./db";
 import { badRequest, forbidden } from "./errors";
 
@@ -67,4 +67,40 @@ export async function patchMe(c: AppContext): Promise<Response> {
     prefs: updated?.prefs ?? user.prefs,
     now_count: count,
   });
+}
+
+/**
+ * Everyone an item can be assigned to. Members see all users, including
+ * seeded ones who have not signed in yet (so a name is available before its
+ * owner's first visit); guests see only themselves, since they can only
+ * reassign to themselves or 'anyone' (spec §3).
+ */
+export async function listUsers(c: AppContext): Promise<Response> {
+  const env = c.env;
+  const user = c.get("user");
+  if (user.role === "guest") {
+    const self: UserSummary = { email: user.email, name: user.name, role: user.role };
+    return c.json({ users: [self] });
+  }
+
+  const byEmail = new Map<string, UserSummary>();
+  try {
+    const seed = JSON.parse(env.USERS_SEED) as { email: string; name: string; role: Role }[];
+    for (const u of seed) {
+      const email = u.email.toLowerCase();
+      byEmail.set(email, { email, name: u.name, role: u.role });
+    }
+  } catch {
+    // An unparseable seed is already tolerated by auth; the DB rows still list.
+  }
+  const { results } = await env.DB.prepare("SELECT email, name, role FROM users").all<{
+    email: string;
+    name: string;
+    role: Role;
+  }>();
+  for (const row of results)
+    byEmail.set(row.email, { email: row.email, name: row.name, role: row.role });
+
+  const users = Array.from(byEmail.values()).sort((a, b) => a.name.localeCompare(b.name));
+  return c.json({ users });
 }

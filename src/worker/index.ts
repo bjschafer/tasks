@@ -16,7 +16,7 @@ import {
   reassign,
   unmarkLook,
 } from "./transitions";
-import { getMe, patchMe } from "./users";
+import { getMe, listUsers, patchMe } from "./users";
 
 const api = new Hono<{ Bindings: Env; Variables: AuthVars }>();
 
@@ -28,6 +28,7 @@ api.use("*", authMiddleware);
 
 api.get("/me", getMe);
 api.patch("/me", patchMe);
+api.get("/users", listUsers);
 
 api.post("/items", createItem);
 api.get("/items", listItems);

@@ -1,16 +1,16 @@
 import { useEffect, useRef } from "react";
-import { ANYONE } from "../../shared/api";
+import { ANYONE, type UserSummary } from "../../shared/api";
 
 interface Props {
   open: boolean;
   meEmail: string;
-  people: string[];
+  users: UserSummary[];
   onSelect: (to: string) => void;
   onClose: () => void;
 }
 
-/** Reassign target picker: me, anyone, or another known email. */
-export function ReassignDialog({ open, meEmail, people, onSelect, onClose }: Props) {
+/** Reassign target picker: me, anyone, or another known user by name. */
+export function ReassignDialog({ open, meEmail, users, onSelect, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export function ReassignDialog({ open, meEmail, people, onSelect, onClose }: Pro
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  const others = people.filter((p) => p !== meEmail && p !== ANYONE);
+  const others = users.filter((u) => u.email !== meEmail);
 
   return (
     <dialog ref={ref} className="picker-dialog" onClose={onClose}>
@@ -32,9 +32,9 @@ export function ReassignDialog({ open, meEmail, people, onSelect, onClose }: Pro
         <button type="button" onClick={() => onSelect(ANYONE)}>
           Anyone
         </button>
-        {others.map((email) => (
-          <button key={email} type="button" onClick={() => onSelect(email)}>
-            {email}
+        {others.map((u) => (
+          <button key={u.email} type="button" onClick={() => onSelect(u.email)}>
+            {u.name}
           </button>
         ))}
       </div>

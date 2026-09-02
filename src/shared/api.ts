@@ -33,6 +33,16 @@ export interface Me extends User {
   now_count: number;
 }
 
+/** What one user is allowed to know about the others (GET /users). */
+export interface UserSummary {
+  email: string;
+  name: string;
+  role: Role;
+}
+export interface UsersResponse {
+  users: UserSummary[];
+}
+
 export interface Item {
   id: string;
   title: string;
