@@ -10,11 +10,17 @@ interface Props {
   actions?: ReactNode;
 }
 
-/** Compact row used by Now and Backlog. Looks are visually distinct with a badge and the 15-minute rule. */
+/**
+ * Compact row used by Now and Backlog. Looks get a badge and the 15-minute
+ * rule; ownership is colour-coded so a mixed list reads at a glance: mine
+ * carries an accent stripe, "Anyone" is amber with a dashed border, and
+ * someone else's shows their name.
+ */
 export function ItemCard({ item, actions }: Props) {
-  const { me } = useApp();
+  const { me, personName } = useApp();
+  const owner = item.assignee === ANYONE ? "anyone" : item.assignee === me.email ? "me" : "other";
   return (
-    <li className="item-card">
+    <li className={`item-card assignee-${owner}`}>
       <div className="item-card-main">
         <Link to={`/items/${item.id}`} className="item-title">
           {item.title}
@@ -22,7 +28,8 @@ export function ItemCard({ item, actions }: Props) {
         <div className="item-meta">
           {item.is_look && <span className="badge badge-look">Look</span>}
           <span className="item-size">{sizeLabel(item.size)}</span>
-          {item.assignee === ANYONE && <span className="badge">Anyone</span>}
+          {owner === "anyone" && <span className="badge badge-anyone">Anyone</span>}
+          {owner === "other" && <span className="badge">{personName(item.assignee)}</span>}
           {me.role === "member" && item.scope === "all" && <span className="badge">Shared</span>}
           <span className="item-age">Added {relativeTime(item.created_at)}</span>
         </div>

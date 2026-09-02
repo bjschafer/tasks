@@ -13,6 +13,8 @@
   --danger-text: #2c0b0b;
   --look-badge: #a78bfa;
   --look-badge-text: #1e1b2e;
+  --anyone: #fbbf24;
+  --anyone-text: #2a1d00;
   --radius: 12px;
   --tap-min: 44px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -36,6 +38,8 @@
     --danger-text: #ffffff;
     --look-badge: #6d28d9;
     --look-badge-text: #ffffff;
+    --anyone: #b45309;
+    --anyone-text: #ffffff;
     color-scheme: light;
   }
 }
@@ -207,6 +211,21 @@ button:disabled {
 .badge-look {
   background: var(--look-badge);
   color: var(--look-badge-text);
+}
+
+.badge-anyone {
+  background: var(--anyone);
+  color: var(--anyone-text);
+}
+
+/* Ownership at a glance: mine is striped in the accent, unclaimed is amber and dashed. */
+.item-card.assignee-me {
+  border-left: 4px solid var(--accent);
+}
+
+.item-card.assignee-anyone {
+  border-style: dashed;
+  border-color: var(--anyone);
 }
 
 .look-rule {
