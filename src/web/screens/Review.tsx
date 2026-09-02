@@ -1,0 +1,138 @@
+import { useCallback, useEffect, useState } from "react";
+import type { Item } from "../../shared/api";
+import { useApp } from "../App";
+import { dropItem, markLook, reviewNext } from "../api";
+import { DropDialog } from "../components/DropDialog";
+import { SizePicker } from "../components/SizePicker";
+import { SwapDialog } from "../components/SwapDialog";
+import { ageDays } from "../format";
+import { usePromoteFlow } from "../hooks";
+
+/**
+ * GET /review/next returns the oldest untouched item each call; it has no
+ * notion of "skip". "Keep" is implemented client-side: remember the id for
+ * this session and stop (show "Review done") if the API starts repeating it.
+ */
+export function Review() {
+  const { refreshMe, reportError } = useApp();
+  const [current, setCurrent] = useState<Item | null>(null);
+  const [remaining, setRemaining] = useState(0);
+  const [done, setDone] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [dropTarget, setDropTarget] = useState<Item | null>(null);
+  const [skipped] = useState<Set<string>>(() => new Set());
+
+  const fetchNext = useCallback(() => {
+    setLoading(true);
+    reviewNext("me")
+      .then((res) => {
+        if (!res.item || skipped.has(res.item.id)) {
+          setCurrent(null);
+          setDone(true);
+        } else {
+          setCurrent(res.item);
+          setDone(false);
+        }
+        setRemaining(res.remaining);
+      })
+      .catch((err: unknown) => reportError(err))
+      .finally(() => setLoading(false));
+  }, [reportError, skipped]);
+
+  useEffect(() => {
+    fetchNext();
+  }, [fetchNext]);
+
+  const promote = usePromoteFlow(reportError, () => {
+    refreshMe();
+    fetchNext();
+  });
+
+  const handleKeep = () => {
+    if (!current) return;
+    skipped.add(current.id);
+    fetchNext();
+  };
+
+  const handleLook = async () => {
+    if (!current) return;
+    try {
+      const updated = await markLook(current.id);
+      promote.start(updated);
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
+  const handleDrop = async (reason: string | undefined) => {
+    if (!dropTarget) return;
+    const target = dropTarget;
+    setDropTarget(null);
+    try {
+      await dropItem(target.id, { reason });
+      fetchNext();
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
+  if (loading && !current) {
+    return (
+      <div className="screen">
+        <h1>Review</h1>
+        <p className="empty-state">Loading…</p>
+      </div>
+    );
+  }
+
+  if (done || !current) {
+    return (
+      <div className="screen">
+        <h1>Review</h1>
+        <p className="empty-state">Review done.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="screen review-screen">
+      <header className="screen-header">
+        <h1>Review</h1>
+        <span className="cap-badge">{remaining} left</span>
+      </header>
+      <div className="review-card">
+        <h2>{current.title}</h2>
+        {current.note && <p className="review-note">{current.note}</p>}
+        <p className="review-meta">
+          {ageDays(current.created_at)} days old, assigned to {current.assignee}
+        </p>
+      </div>
+      <div className="review-actions">
+        <button type="button" onClick={handleKeep}>
+          Keep
+        </button>
+        <button type="button" onClick={() => promote.start(current)}>
+          Promote
+        </button>
+        <button type="button" onClick={() => void handleLook()}>
+          Look
+        </button>
+        <button type="button" className="danger" onClick={() => setDropTarget(current)}>
+          Drop
+        </button>
+      </div>
+      <SizePicker
+        open={promote.sizeTarget !== null}
+        onSelect={promote.chooseSize}
+        onClose={promote.cancel}
+        title="Pick a size to promote"
+      />
+      <SwapDialog
+        now={promote.swapTarget?.now ?? null}
+        onSelect={promote.chooseSwap}
+        onClose={promote.cancel}
+      />
+      <DropDialog item={dropTarget} onSubmit={handleDrop} onClose={() => setDropTarget(null)} />
+    </div>
+  );
+}
