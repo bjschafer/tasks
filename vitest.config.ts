@@ -1,0 +1,35 @@
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-pool-workers";
+import { defineConfig } from "vitest/config";
+
+const migrations = await readD1Migrations("./migrations");
+
+/**
+ * Route tests run inside Miniflare (workerd + local D1) via
+ * vitest-pool-workers. Migrations are applied by test/setup.ts before each
+ * file; DEV_ACTOR is deliberately unset so tests exercise the real auth path
+ * with fabricated JWTs and a stubbed JWKS (see test/helpers.ts).
+ */
+export default defineConfig({
+  test: {
+    setupFiles: ["./test/setup.ts"],
+    include: ["test/**/*.test.ts"],
+    projects: [
+      {
+        extends: true,
+        plugins: [
+          cloudflareTest({
+            wrangler: { configPath: "./wrangler.jsonc" },
+            miniflare: {
+              bindings: {
+                ACCESS_TEAM_DOMAIN: "test.cloudflareaccess.com",
+                ACCESS_AUD: "test-aud",
+                APP_URL: "https://tasks.test",
+                TEST_MIGRATIONS: migrations,
+              },
+            },
+          }),
+        ],
+      },
+    ],
+  },
+});

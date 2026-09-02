@@ -1,0 +1,52 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Single Worker: the Hono API under /api/v1/* plus the PWA as static assets.
+  // Built by the Cloudflare Vite plugin (vite.config.ts); `wrangler deploy`
+  // picks up the built config via .wrangler/deploy/config.json.
+  "name": "tasks",
+  "main": "src/worker/index.ts",
+  "account_id": "5b51f634ca1cf16a0c47a4fcd00a5cf3",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Only reachable at the custom domain. A live workers.dev subdomain would
+  // sit outside the Access application and the zone's WAF.
+  "workers_dev": false,
+  "routes": [{ "pattern": "tasks.cmdcentral.net", "custom_domain": true }],
+
+  "assets": {
+    "not_found_handling": "single-page-application",
+    // Everything under /api/* is the Worker's, even if a static file collides.
+    "run_worker_first": ["/api/*"],
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tasks",
+      "database_id": "9debbdf9-2ddc-42e2-9f1e-43d7b188493c",
+      "migrations_dir": "migrations",
+    },
+  ],
+
+  // Non-secret config. Secrets (FASTMAIL_*) are `wrangler secret put` values,
+  // never here; local dev supplies them via .dev.vars (see .dev.vars.example).
+  "vars": {
+    // Cloudflare Access: the team domain that issues Cf-Access-Jwt-Assertion
+    // and the AUD tag of the "Tasks" application (managed in
+    // ~/development/infrastructure/tf-cloudflare, output `tasks_access_aud`).
+    "ACCESS_TEAM_DOMAIN": "cmdcentral.cloudflareaccess.com",
+    "ACCESS_AUD": "275091f6a0e3f21776906695d3c114e1a93f52d69625848f0b181832b8ce16ee",
+    // Public URL, used to link calendar events back to items.
+    "APP_URL": "https://tasks.cmdcentral.net",
+    // Seed users (spec §3). Applied lazily: an authenticated email that has no
+    // users row gets one from here, or role=guest if it is not listed. Keep in
+    // sync with local.tasks_users in the terraform repo (the Access allow-list).
+    "USERS_SEED": "[{\"email\":\"braxton@cmdcentral.xyz\",\"name\":\"Braxton\",\"role\":\"member\"},{\"email\":\"jacqueline.schafer@cmdcentral.xyz\",\"name\":\"Jackie\",\"role\":\"member\"},{\"email\":\"anthony@tmaggio.net\",\"name\":\"Anthony\",\"role\":\"guest\"}]",
+  },
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+  },
+}

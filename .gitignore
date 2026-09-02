@@ -1,0 +1,23 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Wrangler local state (Miniflare D1 etc.) and per-developer secrets.
+.wrangler/
+.dev.vars
+.env.local
+.env.*.local
+
+# AI working docs, ephemeral by convention.
+slopdocs/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.log
+
+# Claude Code machine-local state.
+.claude/worktrees/
+.claude/settings.local.json
+.claude/scheduled_tasks.lock

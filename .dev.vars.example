@@ -1,0 +1,12 @@
+# Copy to .dev.vars for `bun run dev`. Never commit .dev.vars.
+
+# Local-only auth bypass: skips Access JWT verification and acts as this user.
+# Honoured only when set, and it is never set in wrangler.jsonc, so production
+# fails closed. Must be one of the USERS_SEED emails.
+DEV_ACTOR=braxton@cmdcentral.xyz
+
+# Fastmail CalDAV write-through (spec §8). Leave unset locally and due_at
+# writes will record a calendar_error event instead of calling out.
+# FASTMAIL_USER=you@fastmail.com
+# FASTMAIL_APP_PASSWORD=
+# FASTMAIL_CALENDAR_URL=https://caldav.fastmail.com/dav/calendars/user/you@fastmail.com/<calendar-id>/

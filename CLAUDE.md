@@ -1,0 +1,48 @@
+## What this is
+
+A shared household task list with a strict, server-enforced process model. `spec.md` is the source of truth for behaviour: data model, the ten rules (§5), event types (§6), the API (§7), and the acceptance checks (§13). When code and spec disagree, the spec wins unless the user says otherwise.
+
+One Cloudflare Worker serves both the Hono API (`src/worker`, mounted at `/api/v1`) and the React PWA (`src/web`, built to static assets). D1 is the only store. Auth is Cloudflare Access in front of the whole hostname; the Worker validates the Access JWT itself and never talks to the IdP.
+
+## Commands
+
+Toolchain is **bun**. Tests run on **vitest** inside the Workers runtime (`@cloudflare/vitest-pool-workers`) so they hit a real local D1.
+
+```bash
+bun install
+bun run dev            # vite dev server on :5173, Worker runs inside it (needs .dev.vars, see .dev.vars.example)
+bun run build          # vite build -> dist/client + dist/tasks
+bun run typecheck      # web + worker tsconfigs; the primary gate
+bun run lint           # oxlint (must stay green)
+bun run fmt            # oxfmt; run before committing, fmt:check must be green
+bun run test           # vitest (Workers pool + local D1)
+bun run cf-typegen     # regenerate worker-configuration.d.ts after wrangler.jsonc changes
+```
+
+**Deployment is automatic.** Cloudflare Workers Builds is git-connected to `bjschafer/tasks` and deploys every push to `main` (it runs `bun run build`, then applies D1 migrations, then `wrangler deploy`). Do not run `wrangler deploy` to ship a change; commit and push.
+
+## Layout
+
+```text
+src/shared/api.ts   the API contract types; the only file both halves import
+src/worker/         Hono app: auth, rules, handlers, calendar write-through, stats
+src/web/            React PWA: Now / Backlog / Review screens, polling, share target
+migrations/         D1 migrations (wrangler d1 migrations)
+test/               route tests against the Worker in Miniflare
+```
+
+## Rules that govern the code
+
+- **Every process rule lives in the Worker.** The frontend never pre-validates a rule the API enforces; it renders the API's error codes (spec §7.3). This is what lets a second frontend inherit everything.
+- **Item update and its event row go in one D1 batch.** No transition without an `item_events` row.
+- **Calendar write-through is synchronous** and happens after the D1 write; failure returns `calendar_failed` with the saved item. Never `ctx.waitUntil` it.
+- **No new columns on `items`** (spec §12). New per-item data goes in event `payload` or user `prefs` first.
+- Auth fails closed: `DEV_ACTOR` is honoured only from `.dev.vars`, never from `wrangler.jsonc`.
+
+## Conventions
+
+- TypeScript strict. `bun run typecheck`, `lint`, and `fmt:check` must stay green.
+- Comments explain the unexpected and are brief. No pointers to planning docs or session notes in code.
+- No em or en dashes in user-facing copy.
+- Personal project: commit directly to `main`, commit working changes once they typecheck. No `Co-Authored-By` trailers.
+- Cloudflare Access, DNS, and the capture service token are managed in `~/development/infrastructure/tf-cloudflare` (resources `tasks`, `tasks_capture`), not here.

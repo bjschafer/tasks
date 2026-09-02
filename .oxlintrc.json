@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y", "import", "promise"],
+  "categories": { "correctness": "warn", "perf": "warn" },
+  "rules": {
+    "typescript/no-unused-vars": "warn",
+    "typescript/no-explicit-any": "off",
+    "react/react-in-jsx-scope": "off",
+    "react/jsx-key": "error",
+    "react-hooks/exhaustive-deps": "warn",
+    "import/no-duplicates": "warn",
+    "oxc/no-map-spread": "off",
+    "oxc/no-accumulating-spread": "off",
+    "react/no-array-index-key": "off",
+    "jsx-a11y/label-has-associated-control": "off",
+    "jsx-a11y/no-static-element-interactions": "off",
+    "jsx-a11y/no-autofocus": "off"
+  },
+  "env": { "builtin": true, "browser": true, "node": true },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.wrangler/**",
+    "**/*.config.{js,ts,cjs,mjs}",
+    "worker-configuration.d.ts"
+  ]
+}

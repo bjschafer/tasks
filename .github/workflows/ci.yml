@@ -1,0 +1,29 @@
+name: CI
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Deploys are not here: Cloudflare Workers Builds is git-connected to this
+# repo and deploys on every push to main (build: `bun run build`, deploy:
+# `bun run db:migrate:remote && bunx wrangler deploy`). This workflow only gates.
+jobs:
+  checks:
+    name: Checks (typecheck, lint, fmt, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run fmt:check
+      - run: bun run test

@@ -1,0 +1,181 @@
+/**
+ * The API contract (spec §7), shared by the Worker and the PWA. This is the
+ * only file both halves import; keep it free of runtime dependencies.
+ */
+
+export type Role = "member" | "guest";
+export type ItemState = "backlog" | "now" | "done" | "dropped";
+export type Scope = "household" | "all";
+export type Size = "15m" | "1h" | "half_day" | "multi_day";
+export const SIZES: readonly Size[] = ["15m", "1h", "half_day", "multi_day"];
+
+export type DemoteReason = "blocked" | "not_today" | "wrong_size" | "swapped" | "reassigned";
+export const DEMOTE_REASONS: readonly DemoteReason[] = [
+  "blocked",
+  "not_today",
+  "wrong_size",
+  "swapped",
+  "reassigned",
+];
+
+/** The `assignee` column: a user email or the literal 'anyone'. */
+export const ANYONE = "anyone";
+
+export interface User {
+  email: string;
+  name: string;
+  role: Role;
+  now_cap: number;
+  prefs: Record<string, unknown>;
+}
+
+export interface Me extends User {
+  now_count: number;
+}
+
+export interface Item {
+  id: string;
+  title: string;
+  note: string;
+  state: ItemState;
+  assignee: string;
+  scope: Scope;
+  is_look: boolean;
+  size: Size | null;
+  due_at: string | null;
+  calendar_uid: string | null;
+  found: string | null;
+  spawned_from: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  promoted_at: string | null;
+  completed_at: string | null;
+}
+
+export type EventType =
+  | "created"
+  | "edited"
+  | "claimed"
+  | "reassigned"
+  | "marked_look"
+  | "unmarked_look"
+  | "promoted"
+  | "demoted"
+  | "completed"
+  | "dropped"
+  | "calendar_written"
+  | "calendar_deleted"
+  | "calendar_error";
+
+export interface ItemEvent {
+  id: string;
+  item_id: string;
+  type: EventType;
+  actor: string;
+  at: string;
+  payload: Record<string, unknown>;
+}
+
+export type CreateSource = "web" | "shortcut" | "share" | "spawn";
+
+// ---- request bodies -------------------------------------------------------
+
+export interface CreateItemBody {
+  title: string;
+  note?: string;
+  assignee?: string;
+  scope?: Scope;
+  due_at?: string | null;
+  size?: Size | null;
+  is_look?: boolean;
+  /** Who is capturing: defaults to 'web'. Service-token callers may say 'shortcut' or 'share'. */
+  source?: CreateSource;
+}
+
+export interface PatchItemBody {
+  title?: string;
+  note?: string;
+  scope?: Scope;
+  due_at?: string | null;
+  size?: Size | null;
+}
+
+export interface PatchMeBody {
+  prefs?: Record<string, unknown>;
+  now_cap?: number;
+}
+
+export interface ReassignBody {
+  to: string;
+}
+export interface PromoteBody {
+  swap_out?: string;
+}
+export interface DemoteBody {
+  reason: DemoteReason;
+}
+export interface CompleteBody {
+  found?: string;
+  spawn?: { title: string; size: Size; note?: string };
+}
+export interface DropBody {
+  reason?: string;
+}
+
+// ---- responses ------------------------------------------------------------
+
+export type ItemsView = "now" | "backlog" | "looks" | "done";
+
+export interface ItemsResponse {
+  items: Item[];
+}
+export interface ItemDetailResponse extends Item {
+  events: ItemEvent[];
+}
+export interface PromoteResponse {
+  item: Item;
+  now: Item[];
+}
+export interface EventsResponse {
+  events: ItemEvent[];
+}
+export interface ReviewNextResponse {
+  item: Item | null;
+  remaining: number;
+}
+
+export interface StatsBucket {
+  backlog_age_median_days: number | null;
+  cap_hit_rate: number | null;
+  demote_reasons: Record<DemoteReason, number>;
+  look_conversion_rate: number | null;
+  median_minutes_in_now: number | null;
+}
+export interface StatsResponse extends StatsBucket {
+  days: number;
+  per_user: Record<string, StatsBucket>;
+}
+
+export type ErrorCode =
+  | "needs_claim"
+  | "needs_size"
+  | "needs_reason"
+  | "needs_found"
+  | "now_full"
+  | "invalid_transition"
+  | "forbidden_scope"
+  | "not_found"
+  | "calendar_failed"
+  | "bad_request"
+  | "unauthorized"
+  | "forbidden";
+
+export interface ApiError {
+  error: ErrorCode;
+  message: string;
+  /** Present on now_full so the client can offer a swap without another call. */
+  now?: Item[];
+  /** Present on calendar_failed: the item write succeeded, only the calendar did not. */
+  item?: Item;
+}
