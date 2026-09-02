@@ -1,0 +1,99 @@
+import type { FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Item, SplitResponse } from "../../shared/api";
+import { draftItems, splitItem } from "../api";
+import { DraftList, draftRow, toSpawnInputs, type DraftRow } from "./DraftList";
+
+interface Props {
+  item: Item | null;
+  onDone: (res: SplitResponse) => void;
+  onClose: () => void;
+  onError: (err: unknown) => void;
+}
+
+/**
+ * Split one captured item into several backlog items (POST /items/:id/split).
+ * The model may propose a breakdown of the title + note; nothing is created
+ * until the user confirms the (editable) list.
+ */
+export function SplitDialog({ item, onDone, onClose, onError }: Props) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [rows, setRows] = useState<DraftRow[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (item && !dialog.open) dialog.showModal();
+    if (!item && dialog.open) dialog.close();
+    if (item) {
+      setRows([]);
+      setSuggesting(false);
+      setSaving(false);
+    }
+  }, [item]);
+
+  if (!item) return <dialog ref={ref} onClose={onClose} />;
+
+  const handleSuggest = async () => {
+    setSuggesting(true);
+    try {
+      const res = await draftItems({
+        purpose: "split",
+        text: `${item.title}\n\n${item.note}`,
+      });
+      setRows((prev) => [
+        ...prev,
+        ...res.items.map((d) => draftRow({ title: d.title, note: d.note, size: d.size ?? "15m" })),
+      ]);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setSuggesting(false);
+    }
+  };
+
+  const spawns = toSpawnInputs(rows);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (spawns.length === 0) return;
+    setSaving(true);
+    try {
+      const res = await splitItem(item.id, { items: spawns });
+      onDone(res);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <dialog ref={ref} className="picker-dialog" onClose={onClose}>
+      <form onSubmit={(e) => void handleSubmit(e)}>
+        <h2>Split this item</h2>
+        <p className="dialog-item-title">{item.title}</p>
+        {item.note && <p className="review-note">{item.note}</p>}
+        <button
+          type="button"
+          className="secondary"
+          disabled={suggesting}
+          onClick={() => void handleSuggest()}
+        >
+          {suggesting ? "Thinking…" : "Suggest a split"}
+        </button>
+        <DraftList rows={rows} onChange={setRows} />
+        <div className="dialog-actions">
+          <button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" disabled={spawns.length === 0 || saving}>
+            Split into {spawns.length} item{spawns.length === 1 ? "" : "s"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

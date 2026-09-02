@@ -39,6 +39,7 @@ test/               route tests against the Worker in Miniflare
 - **Calendar write-through is synchronous** and happens after the D1 write; failure returns `calendar_failed` with the saved item. Never `ctx.waitUntil` it.
 - **No new columns on `items`** (spec §12). New per-item data goes in event `payload` or user `prefs` first.
 - Auth fails closed: `DEV_ACTOR` is honoured only from `.dev.vars`, never from `wrangler.jsonc`.
+- **Workers AI only drafts.** `POST /ai/draft-items` writes nothing; drafted items are created through the normal endpoints (complete, split, `POST /items`) after the user confirms them. Tests stub the model with `setModelRunner` (`src/worker/ai.ts`).
 
 ## Conventions
 

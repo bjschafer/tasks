@@ -10,6 +10,8 @@ import type {
   CompleteResponse,
   CreateItemBody,
   DemoteBody,
+  DraftItemsBody,
+  DraftItemsResponse,
   DropBody,
   EventsResponse,
   Item,
@@ -23,6 +25,8 @@ import type {
   PromoteResponse,
   ReassignBody,
   ReviewNextResponse,
+  SplitBody,
+  SplitResponse,
   StatsResponse,
   UsersResponse,
 } from "../shared/api";
@@ -152,6 +156,20 @@ export function completeItem(id: string, body: CompleteBody = {}): Promise<Compl
 
 export function dropItem(id: string, body: DropBody = {}): Promise<Item> {
   return request<Item>(`/items/${encodeURIComponent(id)}/drop`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function splitItem(id: string, body: SplitBody): Promise<SplitResponse> {
+  return request<SplitResponse>(`/items/${encodeURIComponent(id)}/split`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function draftItems(body: DraftItemsBody): Promise<DraftItemsResponse> {
+  return request<DraftItemsResponse>("/ai/draft-items", {
     method: "POST",
     body: JSON.stringify(body),
   });

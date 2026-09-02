@@ -140,19 +140,19 @@ Demote reasons: `blocked`, `not_today`, `wrong_size`, `swapped`, `reassigned`.
 
 Written on every transition. `payload` fields listed per type.
 
-| type                                    | payload                                       |
-| --------------------------------------- | --------------------------------------------- |
-| `created`                               | `{source: 'web'                               | 'shortcut' | 'share' | 'spawn', due_at?}` |
-| `edited`                                | `{changed: [field,...]}`                      |
-| `claimed`                               | `{from: 'anyone'}`                            |
-| `reassigned`                            | `{from, to}`                                  |
-| `marked_look` / `unmarked_look`         | `{}`                                          |
-| `promoted`                              | `{swap_out?: item_id}`                        |
-| `demoted`                               | `{reason}`                                    |
-| `completed`                             | `{found?, spawned?: item_id, minutes_in_now}` |
-| `dropped`                               | `{reason?}`                                   |
-| `calendar_written` / `calendar_deleted` | `{uid}`                                       |
-| `calendar_error`                        | `{message}`                                   |
+| type                                    | payload                                         |
+| --------------------------------------- | ----------------------------------------------- |
+| `created`                               | `{source: 'web'                                 | 'shortcut' | 'share' | 'spawn' | 'split', due_at?}` |
+| `edited`                                | `{changed: [field,...]}`                        |
+| `claimed`                               | `{from: 'anyone'}`                              |
+| `reassigned`                            | `{from, to}`                                    |
+| `marked_look` / `unmarked_look`         | `{}`                                            |
+| `promoted`                              | `{swap_out?: item_id}`                          |
+| `demoted`                               | `{reason}`                                      |
+| `completed`                             | `{found?, spawned?: item_id[], minutes_in_now}` |
+| `dropped`                               | `{reason?, into?: item_id[]}`                   |
+| `calendar_written` / `calendar_deleted` | `{uid}`                                         |
+| `calendar_error`                        | `{message}`                                     |
 
 ## 7. API
 
@@ -198,10 +198,19 @@ POST  /items/:id/mark-look               sets is_look=1, size='15m'
 POST  /items/:id/unmark-look             sets is_look=0, size=NULL
 POST  /items/:id/promote    {swap_out?}  rules R2, R3, R5
 POST  /items/:id/demote     {reason}     rule R6
-POST  /items/:id/complete   {found?, spawn?: {title, size, note?}}
-                                         rule R7; spawn creates a backlog item
+POST  /items/:id/complete   {found?, spawn?: {title, size, note?} | [...]}
+                                         rule R7; spawn creates backlog item(s)
                                          with spawned_from=:id, assignee=actor
 POST  /items/:id/drop       {reason?}
+POST  /items/:id/split      {items: [{title, size, note?}, ...]}  1..20 items
+                                         original -> dropped (reason 'split');
+                                         each child gets spawned_from=:id,
+                                         state backlog, assignee/scope inherited
+                                         → {item: original, items: [...children]}
+
+POST  /ai/draft-items       {purpose: 'look_followups' | 'split', text, context?}
+                                         proposes items; writes nothing
+                                         → {items: [{title, note, size}], model}
 
 GET   /review/next?assignee=me|anyone
       → oldest backlog item for that assignee not touched in the last 7 days,
@@ -229,9 +238,11 @@ All transitions return the updated item. `promote` additionally returns `{item, 
 { "error": "now_full", "message": "Now is full (5/5).", "now": [ ...items ] }
 ```
 
-Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `now_full`, `invalid_transition`, `forbidden_scope`, `not_found`, `calendar_failed`.
+Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `now_full`, `invalid_transition`, `forbidden_scope`, `not_found`, `calendar_failed`, `ai_failed`.
 
 `calendar_failed` is returned only when the item write succeeded but the calendar write did not; the item is saved with `calendar_uid = NULL` and a `calendar_error` event. The client should surface it but not block.
+
+`ai_failed` (502) is returned by `POST /ai/draft-items` when the model call fails or returns output that cannot be parsed into items. Nothing is written either way, since drafting never writes.
 
 ## 8. Calendar write-through (Fastmail CalDAV)
 
@@ -251,15 +262,19 @@ Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `now_full`, `
 
 Both default `assignee` to the actor and `scope` to `household`.
 
+Capture stays dumb on purpose: no sizing, no splitting, no AI at the point of capture. A blob captured in a hurry gets broken into items later, in-app, via `POST /items/:id/split` (§7.2).
+
 ## 10. Frontend v1
 
 One Pages project, one PWA, three screens. Per-user prefs from `/me` drive layout.
 
 1. **Now** — the actor's Now items (cap shown as `n/5`). Looks are visually distinct and show the 15-minute rule inline. Actions: complete, demote (reason picker), open.
 2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's. Actions: promote (size picker if unsized; swap dialog on `now_full`), mark-look, claim, reassign, drop.
-3. **Review** — calls `/review/next` in a loop. One item on screen. Four buttons: keep / promote / look / drop. Shows count remaining.
+3. **Review** — calls `/review/next` in a loop. One item on screen. Five buttons: keep / promote / look / split / drop. Shows count remaining.
 
-Complete-a-look flow: required `found` field, then an optional "create follow-up" with title + size.
+Complete-a-look flow: required `found` field, then optional follow-ups (title + size + note each), either typed by hand or drafted by the model from `found` via `POST /ai/draft-items` and edited before submit.
+
+Split: available from Review and from the item detail page (backlog or now items only). Proposes a breakdown of the title + note via `POST /ai/draft-items`, editable, then `POST /items/:id/split` on confirm; the original is dropped and the children land in the backlog.
 
 Polling: refetch the active view every 30s and on focus.
 
@@ -267,7 +282,7 @@ Frontend must not implement any rule the API enforces; it only renders API error
 
 ## 11. Configuration
 
-Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL_APP_PASSWORD`, `FASTMAIL_CALENDAR_URL`. Vars: `USERS_SEED` (JSON array of `{email, name, role}`) applied by a migration or on first boot.
+Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL_APP_PASSWORD`, `FASTMAIL_CALENDAR_URL`. Vars: `USERS_SEED` (JSON array of `{email, name, role}`) applied by a migration or on first boot. Bindings: `AI` (Workers AI, for `POST /ai/draft-items`).
 
 ## 12. Deferred (do not build in v1)
 

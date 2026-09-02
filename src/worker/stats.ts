@@ -93,7 +93,7 @@ async function computeBucket(env: Env, opts: BucketOpts): Promise<StatsBucket> {
     .all<{ payload: string }>();
   const lookDenom = lookCompletedRows.length;
   const lookNumerator = lookCompletedRows.filter((r) => {
-    const payload = JSON.parse(r.payload) as { spawned?: string };
+    const payload = JSON.parse(r.payload) as { spawned?: string | string[] };
     return !!payload.spawned;
   }).length;
   const look_conversion_rate = lookDenom > 0 ? round(lookNumerator / lookDenom, 3) : null;

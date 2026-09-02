@@ -77,6 +77,7 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   forbidden_scope: "You do not have access to that item.",
   not_found: "That item could not be found.",
   calendar_failed: "Saved, but the calendar update failed.",
+  ai_failed: "Could not get suggestions right now.",
   bad_request: "That request was not valid.",
   unauthorized: "You are not signed in.",
   forbidden: "You do not have permission to do that.",
@@ -98,8 +99,10 @@ function payloadString(payload: Record<string, unknown>, key: string): string | 
 export function describeEvent(evt: ItemEvent): string {
   const p = evt.payload;
   switch (evt.type) {
-    case "created":
-      return `Created via ${payloadString(p, "source") ?? "web"}`;
+    case "created": {
+      const source = payloadString(p, "source") ?? "web";
+      return source === "split" ? "Created by splitting another item" : `Created via ${source}`;
+    }
     case "edited": {
       const changed = p.changed;
       return `Edited: ${Array.isArray(changed) ? changed.join(", ") : "fields changed"}`;
@@ -123,10 +126,16 @@ export function describeEvent(evt: ItemEvent): string {
     }
     case "completed": {
       const spawned = p.spawned;
-      return spawned ? "Completed, with a follow-up" : "Completed";
+      const count =
+        typeof spawned === "string" && spawned ? 1 : Array.isArray(spawned) ? spawned.length : 0;
+      if (count === 0) return "Completed";
+      return `Completed, with ${count === 1 ? "a follow-up" : `${count} follow-ups`}`;
     }
     case "dropped": {
       const reason = payloadString(p, "reason");
+      if (reason === "split" && Array.isArray(p.into)) {
+        return `Split into ${p.into.length} items`;
+      }
       return reason ? `Dropped: ${reason}` : "Dropped";
     }
     case "calendar_written":

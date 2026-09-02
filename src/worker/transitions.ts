@@ -8,6 +8,8 @@ import {
   type Item,
   type PromoteBody,
   type ReassignBody,
+  type SpawnInput,
+  type SplitBody,
 } from "../shared/api";
 import { writeThroughCalendar } from "./calendar";
 import {
@@ -28,6 +30,53 @@ async function reload(env: Env, id: string): Promise<Item> {
   const row = await env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<ItemRow>();
   if (!row) throw notFound();
   return mapItem(row);
+}
+
+/** Validates one spawn/split entry: title non-empty, size a known Size. */
+function requireSpawnInput(v: unknown, label: string): SpawnInput {
+  if (!v || typeof v !== "object") throw badRequest(`${label} is required`);
+  const entry = v as Record<string, unknown>;
+  if (typeof entry.title !== "string" || !entry.title.trim()) {
+    throw badRequest(`${label}.title is required`);
+  }
+  if (!(SIZES as readonly string[]).includes(entry.size as string)) {
+    throw badRequest(`${label}.size is invalid`);
+  }
+  return {
+    title: entry.title.trim(),
+    size: entry.size as SpawnInput["size"],
+    note: typeof entry.note === "string" ? entry.note : "",
+  };
+}
+
+function insertSpawnedItem(
+  env: Env,
+  input: SpawnInput,
+  opts: {
+    id: string;
+    assignee: string;
+    scope: string;
+    spawnedFrom: string;
+    actor: string;
+    now: string;
+  },
+): D1PreparedStatement {
+  return env.DB.prepare(
+    `INSERT INTO items
+      (id, title, note, state, assignee, scope, is_look, size, spawned_from, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, 'backlog', ?, ?, 0, ?, ?, ?, ?, ?)`,
+  ).bind(
+    opts.id,
+    input.title,
+    input.note ?? "",
+    opts.assignee,
+    opts.scope,
+    input.size,
+    opts.spawnedFrom,
+    opts.actor,
+    opts.now,
+    opts.now,
+  );
 }
 
 export async function claim(c: AppContext): Promise<Response> {
@@ -289,16 +338,12 @@ export async function complete(c: AppContext): Promise<Response> {
     throw new ApiError(409, "needs_found", "found is required to complete a look");
   }
 
-  let spawnId: string | null = null;
-  if (body.spawn) {
-    if (typeof body.spawn.title !== "string" || !body.spawn.title.trim()) {
-      throw badRequest("spawn.title is required");
-    }
-    if (!(SIZES as readonly string[]).includes(body.spawn.size)) {
-      throw badRequest("spawn.size is invalid");
-    }
-    spawnId = newId();
-  }
+  const spawnInputs: SpawnInput[] = body.spawn
+    ? (Array.isArray(body.spawn) ? body.spawn : [body.spawn]).map((s) =>
+        requireSpawnInput(s, "spawn"),
+      )
+    : [];
+  const spawnIds = spawnInputs.map(() => newId());
 
   const now = new Date().toISOString();
   const minutesInNow = row.promoted_at
@@ -317,32 +362,23 @@ export async function complete(c: AppContext): Promise<Response> {
       at: now,
       payload: {
         ...(found ? { found } : {}),
-        ...(spawnId ? { spawned: spawnId } : {}),
+        ...(spawnIds.length ? { spawned: spawnIds } : {}),
         minutes_in_now: minutesInNow,
       },
     }),
   ];
 
-  if (spawnId && body.spawn) {
+  spawnInputs.forEach((input, i) => {
+    const spawnId = spawnIds[i] as string;
     statements.push(
-      env.DB.prepare(
-        `INSERT INTO items
-          (id, title, note, state, assignee, scope, is_look, size, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, 'backlog', ?, ?, 0, ?, ?, ?, ?)`,
-      ).bind(
-        spawnId,
-        body.spawn.title.trim(),
-        body.spawn.note ?? "",
-        user.email,
-        row.scope,
-        body.spawn.size,
-        user.email,
+      insertSpawnedItem(env, input, {
+        id: spawnId,
+        assignee: user.email,
+        scope: row.scope,
+        spawnedFrom: id,
+        actor: user.email,
         now,
-        now,
-      ),
-    );
-    statements.push(
-      env.DB.prepare("UPDATE items SET spawned_from = ? WHERE id = ?").bind(id, spawnId),
+      }),
     );
     statements.push(
       eventInsert(env, {
@@ -354,14 +390,14 @@ export async function complete(c: AppContext): Promise<Response> {
         payload: { source: "spawn" },
       }),
     );
-  }
+  });
 
   await env.DB.batch(statements);
 
   const item = await reload(env, id);
   const response: Record<string, unknown> = { ...item };
-  if (spawnId) {
-    response.spawned = await reload(env, spawnId);
+  if (spawnIds.length) {
+    response.spawned = await Promise.all(spawnIds.map((sid) => reload(env, sid)));
   }
   return c.json(response);
 }
@@ -401,4 +437,75 @@ export async function drop(c: AppContext): Promise<Response> {
   }
 
   return c.json(item);
+}
+
+/** Replaces one item with several: the original is dropped (reason "split"),
+ * the children land in backlog carrying the original's assignee and scope. */
+export async function split(c: AppContext): Promise<Response> {
+  const env = c.env;
+  const user = c.get("user");
+  const id = requiredParam(c, "id");
+  const row = await getVisibleItemRow(env, id, user);
+  const body = await parseJsonBody<SplitBody>(c);
+
+  if (row.state !== "backlog" && row.state !== "now") {
+    throw invalidTransition("item is not in backlog or now");
+  }
+
+  if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 20) {
+    throw badRequest("items must be an array of 1 to 20 entries");
+  }
+  const inputs = body.items.map((s) => requireSpawnInput(s, "items[]"));
+  const childIds = inputs.map(() => newId());
+
+  const now = new Date().toISOString();
+  const statements = [
+    env.DB.prepare(
+      "UPDATE items SET state = 'dropped', completed_at = ?, updated_at = ? WHERE id = ?",
+    ).bind(now, now, id),
+    eventInsert(env, {
+      id: newId(),
+      item_id: id,
+      type: "dropped",
+      actor: user.email,
+      at: now,
+      payload: { reason: "split", into: childIds },
+    }),
+  ];
+
+  inputs.forEach((input, i) => {
+    const childId = childIds[i] as string;
+    statements.push(
+      insertSpawnedItem(env, input, {
+        id: childId,
+        assignee: row.assignee,
+        scope: row.scope,
+        spawnedFrom: id,
+        actor: user.email,
+        now,
+      }),
+    );
+    statements.push(
+      eventInsert(env, {
+        id: newId(),
+        item_id: childId,
+        type: "created",
+        actor: user.email,
+        at: now,
+        payload: { source: "split" },
+      }),
+    );
+  });
+
+  await env.DB.batch(statements);
+
+  let item = await reload(env, id);
+  if (item.calendar_uid) {
+    const result = await writeThroughCalendar(env, item, user.email, "delete");
+    // Same as drop(): the split still succeeds if the calendar delete fails.
+    item = result.item;
+  }
+
+  const items = await Promise.all(childIds.map((cid) => reload(env, cid)));
+  return c.json({ item, items });
 }

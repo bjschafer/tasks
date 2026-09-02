@@ -1,8 +1,8 @@
 import { useState } from "react";
-import type { DemoteReason, Item } from "../../shared/api";
+import type { DemoteReason, Item, SpawnInput } from "../../shared/api";
 import { useApp } from "../App";
 import { completeItem, demoteItem, getItems } from "../api";
-import { CompleteDialog, type SpawnInput } from "../components/CompleteDialog";
+import { CompleteDialog } from "../components/CompleteDialog";
 import { ItemCard } from "../components/ItemCard";
 import { ReasonPicker } from "../components/ReasonPicker";
 import { usePolling } from "../hooks";
@@ -29,12 +29,12 @@ export function Now() {
     }
   };
 
-  const handleComplete = async (found: string | undefined, spawn: SpawnInput | null) => {
+  const handleComplete = async (found: string | undefined, spawns: SpawnInput[]) => {
     if (!completeTarget) return;
     const target = completeTarget;
     setCompleteTarget(null);
     try {
-      await completeItem(target.id, { found, spawn: spawn ?? undefined });
+      await completeItem(target.id, { found, spawn: spawns.length ? spawns : undefined });
       refetch();
       refreshMe();
     } catch (err) {
@@ -84,6 +84,7 @@ export function Now() {
         item={completeTarget}
         onSubmit={handleComplete}
         onClose={() => setCompleteTarget(null)}
+        onError={reportError}
       />
     </div>
   );

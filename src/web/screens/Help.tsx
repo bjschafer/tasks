@@ -91,6 +91,16 @@ export function Help() {
       </section>
 
       <section>
+        <h2>AI suggestions</h2>
+        <p>
+          Completing a look can suggest follow-up items based on what you found. A big blob of text
+          captured in a hurry can be split into several items from Review or the item page.
+          Suggestions are only proposals: edit them, remove the ones you do not want, and nothing is
+          created until you confirm.
+        </p>
+      </section>
+
+      <section>
         <h2>Adding things quickly</h2>
         <p>
           The <Link to="/add">Add</Link> screen takes a title and optional note. On Android, install

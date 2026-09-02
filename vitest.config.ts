@@ -19,6 +19,10 @@ export default defineConfig({
         plugins: [
           cloudflareTest({
             wrangler: { configPath: "./wrangler.jsonc" },
+            // Workers AI has no local simulator; without this, startup tries
+            // to open a remote-binding proxy session for the AI binding.
+            // Tests stub the model instead (src/worker/ai.ts's setModelRunner).
+            remoteBindings: false,
             miniflare: {
               bindings: {
                 ACCESS_TEAM_DOMAIN: "test.cloudflareaccess.com",

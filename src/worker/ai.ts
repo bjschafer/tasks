@@ -1,0 +1,213 @@
+import {
+  SIZES,
+  type DraftedItem,
+  type DraftItemsBody,
+  type DraftItemsResponse,
+  type DraftPurpose,
+  type Size,
+} from "../shared/api";
+import { type AppContext, parseJsonBody } from "./db";
+import { ApiError, badRequest } from "./errors";
+
+/**
+ * Workers AI only ever proposes items; nothing here writes to D1. See
+ * src/worker/transitions.ts (complete/split) and src/worker/items.ts
+ * (createItem) for where a confirmed draft actually becomes an item.
+ */
+export const AI_MODEL = "@cf/openai/gpt-oss-120b";
+
+const PURPOSES: readonly DraftPurpose[] = ["look_followups", "split"];
+
+const SIZE_LINE = `a size: "15m" (about 15 minutes), "1h" (about an hour), "half_day", or "multi_day"`;
+
+const STYLE_LINE = `Titles are plain and specific. Use ASCII hyphens only, never em dashes or special hyphens. Only propose a size when the text supports a confident guess, otherwise use null. Never invent work the text does not imply.`;
+
+const LOOK_FOLLOWUPS_PROMPT = `You help run a household task list. Items have a short imperative title (at most 80 characters), an optional note, and ${SIZE_LINE}.
+
+The user just spent a look (about 15 minutes) checking into something. Given what they found, propose the concrete next actions. A look usually yields zero to three follow-ups; if nothing needs doing, return an empty list. Propose only the next step for each problem found, not contingency tasks for what to do if that step fails, and do not split one job into planning and doing. ${STYLE_LINE}`;
+
+const SPLIT_PROMPT = `You help run a household task list. Items have a short imperative title (at most 80 characters), an optional note, and ${SIZE_LINE}.
+
+Here is a block of text captured in a hurry. Break it into separate actionable tasks. Every distinct piece of work becomes its own item, including a main goal that has a prerequisite step (the prerequisite is its own item too). Keep each one self-contained, drop chatter, and keep any URLs in the note of the task they belong to. ${STYLE_LINE}`;
+
+const DRAFTED_ITEM_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    note: { type: "string" },
+    size: { type: ["string", "null"], enum: [...SIZES, null] },
+  },
+  required: ["title", "note", "size"],
+  additionalProperties: false,
+};
+
+const DRAFT_ITEMS_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    items: { type: "array", items: DRAFTED_ITEM_SCHEMA },
+  },
+  required: ["items"],
+  additionalProperties: false,
+};
+
+interface ModelInput {
+  instructions: string;
+  input: string;
+  reasoning: { effort: "low" };
+  max_output_tokens: number;
+  text: {
+    format: {
+      type: "json_schema";
+      name: string;
+      schema: Record<string, unknown>;
+      strict: boolean;
+    };
+  };
+}
+
+/** Indirection so tests can stub the model in-isolate (see test/helpers.ts's
+ * fetch mock for the same trick): tests import setModelRunner from here. */
+export type ModelRunner = (env: Env, input: ModelInput) => Promise<unknown>;
+
+const defaultRunner: ModelRunner = (env, input) => env.AI.run(AI_MODEL, input);
+
+let runner: ModelRunner = defaultRunner;
+
+export function setModelRunner(fn: ModelRunner | null): void {
+  runner = fn ?? defaultRunner;
+}
+
+function extractText(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+
+  if (typeof obj.output_text === "string") return obj.output_text;
+
+  if (Array.isArray(obj.output)) {
+    for (const entry of obj.output) {
+      if (!entry || typeof entry !== "object") continue;
+      if ((entry as Record<string, unknown>).type !== "message") continue;
+      const content = (entry as Record<string, unknown>).content;
+      if (!Array.isArray(content)) continue;
+      for (const part of content) {
+        if (
+          part &&
+          typeof part === "object" &&
+          (part as Record<string, unknown>).type === "output_text" &&
+          typeof (part as Record<string, unknown>).text === "string"
+        ) {
+          return (part as Record<string, unknown>).text as string;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+// The model likes typographic dashes; house style is ASCII only.
+function plainDashes(s: string): string {
+  return s.replace(/[\u2010\u2011\u2012]/g, "-").replace(/\s*[\u2013\u2014]\s*/g, ", ");
+}
+
+function stripFence(text: string): string {
+  const trimmed = text.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(trimmed);
+  return fenced ? (fenced[1] ?? trimmed) : trimmed;
+}
+
+/** Pure: turns whatever the model handed back into validated DraftedItems.
+ * Throws ai_failed if it cannot get a usable array out of `raw`. */
+export function parseDraft(raw: unknown): DraftedItem[] {
+  let parsed: unknown;
+
+  if (raw && typeof raw === "object" && Array.isArray((raw as Record<string, unknown>).items)) {
+    // Already the parsed { items: [...] } shape (e.g. a test stub).
+    parsed = raw;
+  } else {
+    const text = extractText(raw);
+    if (!text) {
+      console.error("ai draft-items: no text in model output", raw);
+      throw new ApiError(502, "ai_failed", "model returned no usable output");
+    }
+    try {
+      parsed = JSON.parse(stripFence(text));
+    } catch (err) {
+      console.error("ai draft-items: model output was not valid JSON", err);
+      throw new ApiError(502, "ai_failed", "model returned malformed JSON");
+    }
+  }
+
+  const items =
+    parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).items : undefined;
+  if (!Array.isArray(items)) {
+    console.error("ai draft-items: parsed output has no items array", parsed);
+    throw new ApiError(502, "ai_failed", "model output had no items array");
+  }
+
+  const seen = new Set<string>();
+  const out: DraftedItem[] = [];
+  for (const entryRaw of items) {
+    if (out.length >= 20) break;
+    if (!entryRaw || typeof entryRaw !== "object") continue;
+    const entry = entryRaw as Record<string, unknown>;
+
+    const title =
+      typeof entry.title === "string" ? plainDashes(entry.title).trim().slice(0, 120) : "";
+    if (!title) continue;
+    const key = title.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const note = typeof entry.note === "string" ? plainDashes(entry.note).slice(0, 2000) : "";
+    const size =
+      typeof entry.size === "string" && (SIZES as readonly string[]).includes(entry.size)
+        ? (entry.size as Size)
+        : null;
+
+    out.push({ title, note, size });
+  }
+
+  return out;
+}
+
+export async function draftItems(c: AppContext): Promise<Response> {
+  const env = c.env;
+  const body = await parseJsonBody<DraftItemsBody>(c);
+
+  if (!PURPOSES.includes(body.purpose)) throw badRequest("invalid purpose");
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!text || text.length > 4000) throw badRequest("text must be 1-4000 characters");
+
+  const contextLines: string[] = [];
+  if (body.context?.title) contextLines.push(`Title: ${body.context.title}`);
+  if (body.context?.note) contextLines.push(`Note: ${body.context.note}`);
+  const input = contextLines.length ? `${contextLines.join("\n")}\n\n${text}` : text;
+
+  const instructions = body.purpose === "look_followups" ? LOOK_FOLLOWUPS_PROMPT : SPLIT_PROMPT;
+
+  let raw: unknown;
+  try {
+    raw = await runner(env, {
+      instructions,
+      input,
+      reasoning: { effort: "low" },
+      max_output_tokens: 1536,
+      text: {
+        format: {
+          type: "json_schema",
+          name: "drafted_items",
+          schema: DRAFT_ITEMS_SCHEMA,
+          strict: true,
+        },
+      },
+    });
+  } catch (err) {
+    console.error("ai draft-items: model call failed", err);
+    throw new ApiError(502, "ai_failed", "model call failed");
+  }
+
+  const items = parseDraft(raw);
+  const response: DraftItemsResponse = { items, model: AI_MODEL };
+  return c.json(response);
+}

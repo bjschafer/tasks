@@ -357,6 +357,49 @@ textarea {
   justify-content: flex-end;
 }
 
+.draft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.draft-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.draft-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.draft-row-main input[type="checkbox"] {
+  min-height: auto;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.draft-row-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.draft-row-remove {
+  flex: none;
+}
+
+.draft-row-note {
+  min-height: auto;
+  padding: 6px 10px;
+  font-size: 0.9em;
+}
+
 .back-link {
   background: none;
   border: none;

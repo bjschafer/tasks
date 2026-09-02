@@ -29,6 +29,10 @@
     },
   ],
 
+  // Workers AI has no local simulator; it always runs against the real
+  // model, in dev and in tests alike (tests stub src/worker/ai.ts's runner).
+  "ai": { "binding": "AI", "remote": true },
+
   // Non-secret config. Secrets (FASTMAIL_*) are `wrangler secret put` values,
   // never here; local dev supplies them via .dev.vars (see .dev.vars.example).
   "vars": {

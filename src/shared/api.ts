@@ -88,7 +88,8 @@ export interface ItemEvent {
   payload: Record<string, unknown>;
 }
 
-export type CreateSource = "web" | "shortcut" | "share" | "spawn";
+/** `spawn` and `split` are only ever set server-side (complete / split). */
+export type CreateSource = "web" | "shortcut" | "share" | "spawn" | "split";
 
 // ---- request bodies -------------------------------------------------------
 
@@ -126,9 +127,42 @@ export interface PromoteBody {
 export interface DemoteBody {
   reason: DemoteReason;
 }
+/** A follow-up item created alongside a transition (complete, split). */
+export interface SpawnInput {
+  title: string;
+  size: Size;
+  note?: string;
+}
 export interface CompleteBody {
   found?: string;
-  spawn?: { title: string; size: Size; note?: string };
+  /** One or more follow-ups. A bare object is accepted for backward compat. */
+  spawn?: SpawnInput | SpawnInput[];
+}
+/** Replace one item with several: the original is dropped, the children land in backlog. */
+export interface SplitBody {
+  items: SpawnInput[];
+}
+
+// ---- AI drafting (Workers AI) ---------------------------------------------
+// The model only proposes; nothing here writes to D1. Drafted items are
+// created through complete/split/POST /items after the user confirms them.
+
+export type DraftPurpose = "look_followups" | "split";
+export interface DraftItemsBody {
+  purpose: DraftPurpose;
+  /** The free text to turn into items: a look's `found` note, or a captured blob. */
+  text: string;
+  /** Optional context for the model, e.g. the look's title. */
+  context?: { title?: string; note?: string };
+}
+export interface DraftedItem {
+  title: string;
+  note: string;
+  size: Size | null;
+}
+export interface DraftItemsResponse {
+  items: DraftedItem[];
+  model: string;
 }
 export interface DropBody {
   reason?: string;
@@ -149,7 +183,13 @@ export interface PromoteResponse {
   now: Item[];
 }
 export interface CompleteResponse extends Item {
-  spawned?: Item;
+  /** Present only when at least one follow-up was created. */
+  spawned?: Item[];
+}
+export interface SplitResponse {
+  /** The original, now dropped. */
+  item: Item;
+  items: Item[];
 }
 export interface EventsResponse {
   events: ItemEvent[];
@@ -181,6 +221,7 @@ export type ErrorCode =
   | "forbidden_scope"
   | "not_found"
   | "calendar_failed"
+  | "ai_failed"
   | "bad_request"
   | "unauthorized"
   | "forbidden"

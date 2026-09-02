@@ -155,7 +155,7 @@ describe("complete", () => {
     expect(await res.json()).toMatchObject({ error: "needs_found" });
   });
 
-  it("completes a look with found and spawn, creating a linked item", async () => {
+  it("completes a look with found and a single spawn object (compat), creating a linked item", async () => {
     const item = await createItem({ is_look: true });
     const res = await api(
       "POST",
@@ -168,15 +168,60 @@ describe("complete", () => {
     expect(body.state).toBe("done");
     expect(body.found).toBe("it was in the drawer");
     expect(body.completed_at).not.toBeNull();
-    expect(body.spawned).toBeDefined();
-    expect(body.spawned?.title).toBe("buy a replacement");
-    expect(body.spawned?.spawned_from).toBe(item.id);
-    expect(body.spawned?.state).toBe("backlog");
+    expect(body.spawned).toHaveLength(1);
+    const spawned = body.spawned?.[0];
+    expect(spawned?.title).toBe("buy a replacement");
+    expect(spawned?.spawned_from).toBe(item.id);
+    expect(spawned?.state).toBe("backlog");
+    expect(spawned?.assignee).toBe(BRAXTON);
 
     const events = await eventsFor(item.id);
     const completed = events.find((e) => e.type === "completed");
-    expect(completed?.payload.spawned).toBe(body.spawned?.id);
+    expect(completed?.payload.spawned).toEqual([spawned?.id]);
     expect(completed?.payload.minutes_in_now).toBe(0);
+  });
+
+  it("completes with multiple spawns, linking and eventing all of them", async () => {
+    const item = await createItem({ is_look: true });
+    const res = await api(
+      "POST",
+      `/items/${item.id}/complete`,
+      {
+        found: "three things needed doing",
+        spawn: [
+          { title: "one", size: "15m" },
+          { title: "two", size: "1h" },
+          { title: "three", size: "half_day" },
+        ],
+      },
+      await as(BRAXTON),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CompleteResponse;
+    expect(body.spawned).toHaveLength(3);
+    const titles = body.spawned?.map((s) => s.title).sort();
+    expect(titles).toEqual(["one", "three", "two"]);
+    for (const spawned of body.spawned ?? []) {
+      expect(spawned.spawned_from).toBe(item.id);
+      expect(spawned.state).toBe("backlog");
+    }
+
+    const events = await eventsFor(item.id);
+    const completed = events.find((e) => e.type === "completed");
+    expect(completed?.payload.spawned).toHaveLength(3);
+
+    for (const spawned of body.spawned ?? []) {
+      const spawnedEvents = await eventsFor(spawned.id);
+      const created = spawnedEvents.find((e) => e.type === "created");
+      expect(created?.payload.source).toBe("spawn");
+    }
+  });
+
+  it("omits spawned entirely when there is no spawn", async () => {
+    const item = await createItem();
+    const res = await api("POST", `/items/${item.id}/complete`, {}, await as(BRAXTON));
+    const body = (await res.json()) as CompleteResponse;
+    expect(body.spawned).toBeUndefined();
   });
 
   it("completes from now and records minutes_in_now", async () => {

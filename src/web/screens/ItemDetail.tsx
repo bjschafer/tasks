@@ -4,8 +4,9 @@ import type { ItemDetailResponse, Size } from "../../shared/api";
 import { SIZES } from "../../shared/api";
 import { useApp } from "../App";
 import { getItem, patchItem } from "../api";
+import { SplitDialog } from "../components/SplitDialog";
 import { describeEvent, relativeTime, sizeLabel } from "../format";
-import { useRouter } from "../router";
+import { Link, useRouter } from "../router";
 
 interface Props {
   id: string;
@@ -34,6 +35,7 @@ export function ItemDetail({ id }: Props) {
   const [hasTime, setHasTime] = useState(false);
   const [shared, setShared] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [splitting, setSplitting] = useState(false);
 
   const load = useCallback(() => {
     getItem(id)
@@ -96,6 +98,13 @@ export function ItemDetail({ id }: Props) {
       <button type="button" className="back-link" onClick={() => navigate("/backlog")}>
         Back
       </button>
+      {(detail.state === "backlog" || detail.state === "now") && (
+        <div className="dialog-actions">
+          <button type="button" className="secondary" onClick={() => setSplitting(true)}>
+            Split
+          </button>
+        </div>
+      )}
       <form className="detail-form" onSubmit={handleSave}>
         <label>
           Title
@@ -155,6 +164,11 @@ export function ItemDetail({ id }: Props) {
         <p>{detail.scope === "all" ? "Shared with housemate" : "Household only"}</p>
         {detail.is_look && <p>This is a look.</p>}
         {detail.found && <p>Found: {detail.found}</p>}
+        {detail.spawned_from && (
+          <p>
+            <Link to={`/items/${detail.spawned_from}`}>Spawned from</Link>
+          </p>
+        )}
       </section>
       <section className="timeline">
         <h2>History</h2>
@@ -170,6 +184,15 @@ export function ItemDetail({ id }: Props) {
             ))}
         </ul>
       </section>
+      <SplitDialog
+        item={splitting ? detail : null}
+        onDone={() => {
+          setSplitting(false);
+          navigate("/backlog");
+        }}
+        onClose={() => setSplitting(false)}
+        onError={reportError}
+      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { draftItems } from "./ai";
 import { authMiddleware } from "./auth";
 import type { AuthVars } from "./db";
 import { listEvents } from "./events";
@@ -14,6 +15,7 @@ import {
   markLook,
   promote,
   reassign,
+  split,
   unmarkLook,
 } from "./transitions";
 import { getMe, listUsers, patchMe } from "./users";
@@ -43,10 +45,13 @@ api.post("/items/:id/promote", promote);
 api.post("/items/:id/demote", demote);
 api.post("/items/:id/complete", complete);
 api.post("/items/:id/drop", drop);
+api.post("/items/:id/split", split);
 
 api.get("/review/next", reviewNext);
 api.get("/events", listEvents);
 api.get("/stats", getStats);
+
+api.post("/ai/draft-items", draftItems);
 
 const app = new Hono<{ Bindings: Env; Variables: AuthVars }>();
 app.route("/api/v1", api);
@@ -55,7 +60,7 @@ app.notFound((c) => c.json({ error: "not_found", message: "not found" }, 404));
 
 app.onError((err, c) => {
   if (err instanceof ApiError) {
-    return c.json(err.toJSON(), err.status as 400 | 401 | 403 | 404 | 409);
+    return c.json(err.toJSON(), err.status as 400 | 401 | 403 | 404 | 409 | 502);
   }
   console.error(err);
   return c.json({ error: "internal", message: "internal server error" }, 500);

@@ -1,32 +1,29 @@
 import type { FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
-import type { Item, Size } from "../../shared/api";
-import { SIZES } from "../../shared/api";
-import { sizeLabel } from "../format";
-
-export interface SpawnInput {
-  title: string;
-  size: Size;
-  note?: string;
-}
+import type { Item, SpawnInput } from "../../shared/api";
+import { draftItems } from "../api";
+import { DraftList, draftRow, toSpawnInputs, type DraftRow } from "./DraftList";
 
 interface Props {
   item: Item | null;
-  onSubmit: (found: string | undefined, spawn: SpawnInput | null) => void;
+  onSubmit: (found: string | undefined, spawns: SpawnInput[]) => void;
   onClose: () => void;
+  onError: (err: unknown) => void;
 }
 
 /**
  * Complete-a-look flow (spec §10.1): required `found` textarea for looks,
- * plus an optional follow-up for any item. `found` is only shown for looks;
+ * plus optional follow-ups for any item. `found` is only shown for looks;
  * the API (R7) is what actually requires it, this just collects it.
+ * Follow-ups can be typed by hand or drafted by the model (spec §9); either
+ * way nothing is created until Complete is submitted.
  */
-export function CompleteDialog({ item, onSubmit, onClose }: Props) {
+export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [found, setFound] = useState("");
   const [wantSpawn, setWantSpawn] = useState(false);
-  const [spawnTitle, setSpawnTitle] = useState("");
-  const [spawnSize, setSpawnSize] = useState<Size>("15m");
+  const [rows, setRows] = useState<DraftRow[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -36,18 +33,40 @@ export function CompleteDialog({ item, onSubmit, onClose }: Props) {
     if (item) {
       setFound("");
       setWantSpawn(false);
-      setSpawnTitle("");
-      setSpawnSize("15m");
+      setRows([]);
+      setSuggesting(false);
     }
   }, [item]);
 
   if (!item) return <dialog ref={ref} onClose={onClose} />;
 
+  const handleSuggest = async () => {
+    setSuggesting(true);
+    try {
+      const res = await draftItems({
+        purpose: "look_followups",
+        text: found,
+        context: { title: item.title },
+      });
+      setRows((prev) => [
+        ...prev,
+        ...res.items.map((d) => draftRow({ title: d.title, note: d.note, size: d.size ?? "15m" })),
+      ]);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setSuggesting(false);
+    }
+  };
+
+  const handleWantSpawn = (checked: boolean) => {
+    setWantSpawn(checked);
+    if (checked && rows.length === 0) setRows([draftRow()]);
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const spawn =
-      wantSpawn && spawnTitle.trim() ? { title: spawnTitle.trim(), size: spawnSize } : null;
-    onSubmit(item.is_look ? found : undefined, spawn);
+    onSubmit(item.is_look ? found : undefined, toSpawnInputs(rows));
   };
 
   return (
@@ -56,36 +75,34 @@ export function CompleteDialog({ item, onSubmit, onClose }: Props) {
         <h2>Complete this item</h2>
         <p className="dialog-item-title">{item.title}</p>
         {item.is_look && (
-          <label>
-            What did you find
-            <textarea value={found} onChange={(e) => setFound(e.target.value)} rows={4} />
-          </label>
+          <>
+            <label>
+              What did you find
+              <textarea value={found} onChange={(e) => setFound(e.target.value)} rows={4} />
+            </label>
+            <button
+              type="button"
+              className="secondary"
+              disabled={!found.trim() || suggesting}
+              onClick={() => void handleSuggest()}
+            >
+              {suggesting ? "Thinking…" : "Suggest follow-ups"}
+            </button>
+            <DraftList rows={rows} onChange={setRows} />
+          </>
         )}
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            checked={wantSpawn}
-            onChange={(e) => setWantSpawn(e.target.checked)}
-          />
-          Create a follow-up
-        </label>
-        {wantSpawn && (
-          <div className="spawn-fields">
-            <label>
-              Title
-              <input value={spawnTitle} onChange={(e) => setSpawnTitle(e.target.value)} />
+        {!item.is_look && (
+          <>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={wantSpawn}
+                onChange={(e) => handleWantSpawn(e.target.checked)}
+              />
+              Create a follow-up
             </label>
-            <label>
-              Size
-              <select value={spawnSize} onChange={(e) => setSpawnSize(e.target.value as Size)}>
-                {SIZES.map((s) => (
-                  <option key={s} value={s}>
-                    {sizeLabel(s)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+            {wantSpawn && <DraftList rows={rows} onChange={setRows} />}
+          </>
         )}
         <div className="dialog-actions">
           <button type="button" className="secondary" onClick={onClose}>

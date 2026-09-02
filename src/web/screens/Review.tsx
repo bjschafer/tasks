@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { dropItem, markLook, reviewNext } from "../api";
 import { DropDialog } from "../components/DropDialog";
 import { SizePicker } from "../components/SizePicker";
+import { SplitDialog } from "../components/SplitDialog";
 import { SwapDialog } from "../components/SwapDialog";
 import { ageDays } from "../format";
 import { usePromoteFlow } from "../hooks";
@@ -22,6 +23,7 @@ export function Review() {
   // current card on screen until the next one arrives, so nothing flashes.
   const [initialised, setInitialised] = useState(false);
   const [dropTarget, setDropTarget] = useState<Item | null>(null);
+  const [splitTarget, setSplitTarget] = useState<Item | null>(null);
   const [skipped] = useState<Set<string>>(() => new Set());
 
   const fetchNext = useCallback(() => {
@@ -118,6 +120,9 @@ export function Review() {
         <button type="button" onClick={() => void handleLook()}>
           Look
         </button>
+        <button type="button" onClick={() => setSplitTarget(current)}>
+          Split
+        </button>
         <button type="button" className="danger" onClick={() => setDropTarget(current)}>
           Drop
         </button>
@@ -134,6 +139,15 @@ export function Review() {
         onClose={promote.cancel}
       />
       <DropDialog item={dropTarget} onSubmit={handleDrop} onClose={() => setDropTarget(null)} />
+      <SplitDialog
+        item={splitTarget}
+        onDone={() => {
+          setSplitTarget(null);
+          fetchNext();
+        }}
+        onClose={() => setSplitTarget(null)}
+        onError={reportError}
+      />
     </div>
   );
 }
