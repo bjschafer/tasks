@@ -66,7 +66,8 @@ export type EventType =
   | "dropped"
   | "calendar_written"
   | "calendar_deleted"
-  | "calendar_error";
+  | "calendar_error"
+  | "promote_rejected";
 
 export interface ItemEvent {
   id: string;
@@ -137,6 +138,9 @@ export interface PromoteResponse {
   item: Item;
   now: Item[];
 }
+export interface CompleteResponse extends Item {
+  spawned?: Item;
+}
 export interface EventsResponse {
   events: ItemEvent[];
 }
@@ -169,7 +173,8 @@ export type ErrorCode =
   | "calendar_failed"
   | "bad_request"
   | "unauthorized"
-  | "forbidden";
+  | "forbidden"
+  | "internal";
 
 export interface ApiError {
   error: ErrorCode;

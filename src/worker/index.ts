@@ -1,7 +1,63 @@
 import { Hono } from "hono";
+import { authMiddleware } from "./auth";
+import type { AuthVars } from "./db";
+import { listEvents } from "./events";
+import { ApiError } from "./errors";
+import { createItem, getItem, listItems, patchItem } from "./items";
+import { reviewNext } from "./review";
+import { getStats } from "./stats";
+import {
+  claim,
+  complete,
+  demote,
+  drop,
+  markLook,
+  promote,
+  reassign,
+  unmarkLook,
+} from "./transitions";
+import { getMe, patchMe } from "./users";
 
-const app = new Hono<{ Bindings: Env }>();
+const api = new Hono<{ Bindings: Env; Variables: AuthVars }>();
 
-app.get("/api/v1/health", (c) => c.json({ ok: true }));
+// Public, no auth: keep first so authMiddleware (registered with app.use
+// below) never runs for it.
+api.get("/health", (c) => c.json({ ok: true }));
+
+api.use("*", authMiddleware);
+
+api.get("/me", getMe);
+api.patch("/me", patchMe);
+
+api.post("/items", createItem);
+api.get("/items", listItems);
+api.get("/items/:id", getItem);
+api.patch("/items/:id", patchItem);
+
+api.post("/items/:id/claim", claim);
+api.post("/items/:id/reassign", reassign);
+api.post("/items/:id/mark-look", markLook);
+api.post("/items/:id/unmark-look", unmarkLook);
+api.post("/items/:id/promote", promote);
+api.post("/items/:id/demote", demote);
+api.post("/items/:id/complete", complete);
+api.post("/items/:id/drop", drop);
+
+api.get("/review/next", reviewNext);
+api.get("/events", listEvents);
+api.get("/stats", getStats);
+
+const app = new Hono<{ Bindings: Env; Variables: AuthVars }>();
+app.route("/api/v1", api);
+
+app.notFound((c) => c.json({ error: "not_found", message: "not found" }, 404));
+
+app.onError((err, c) => {
+  if (err instanceof ApiError) {
+    return c.json(err.toJSON(), err.status as 400 | 401 | 403 | 404 | 409);
+  }
+  console.error(err);
+  return c.json({ error: "internal", message: "internal server error" }, 500);
+});
 
 export default app;
