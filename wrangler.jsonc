@@ -42,7 +42,7 @@
     // Seed users (spec §3). Applied lazily: an authenticated email that has no
     // users row gets one from here, or role=guest if it is not listed. Keep in
     // sync with local.tasks_users in the terraform repo (the Access allow-list).
-    "USERS_SEED": "[{\"email\":\"braxton@cmdcentral.xyz\",\"name\":\"Braxton\",\"role\":\"member\"},{\"email\":\"jacqueline.schafer@cmdcentral.xyz\",\"name\":\"Jackie\",\"role\":\"member\"},{\"email\":\"anthony@tmaggio.net\",\"name\":\"Anthony\",\"role\":\"guest\"}]",
+    "USERS_SEED": "[{\"email\":\"braxton@cmdcentral.xyz\",\"name\":\"Braxton\",\"role\":\"member\"},{\"email\":\"jacqueline.schafer@cmdcentral.xyz\",\"name\":\"Jackie\",\"role\":\"member\"},{\"email\":\"anthony@tmaggio.net\",\"name\":\"Tony\",\"role\":\"guest\"}]",
   },
 
   "observability": {
