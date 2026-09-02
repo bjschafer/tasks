@@ -20,7 +20,7 @@ bun run test           # vitest (Workers pool + local D1)
 bun run cf-typegen     # regenerate worker-configuration.d.ts after wrangler.jsonc changes
 ```
 
-**Deployment is automatic.** Cloudflare Workers Builds is git-connected to `bjschafer/tasks` and deploys every push to `main` (it runs `bun run build`, then applies D1 migrations, then `wrangler deploy`). Do not run `wrangler deploy` to ship a change; commit and push.
+**Deployment is automatic.** Cloudflare Workers Builds is git-connected to `bjschafer/tasks` and deploys every push to `main` (it runs `bun run build`, then applies D1 migrations, then `wrangler deploy`). Do not run `wrangler deploy` to ship a change; commit and push. The build trigger pins `BUN_VERSION` to match `.bun-version`; bump both together, since an older bun cannot read a newer `bun.lock`.
 
 ## Layout
 
