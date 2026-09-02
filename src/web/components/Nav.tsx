@@ -5,6 +5,7 @@ const LINKS: { to: string; label: string; matches: string[] }[] = [
   { to: "/backlog", label: "Backlog", matches: ["backlog", "item"] },
   { to: "/review", label: "Review", matches: ["review"] },
   { to: "/add", label: "Add", matches: ["add"] },
+  { to: "/help", label: "Help", matches: ["help"] },
 ];
 
 export function Nav() {

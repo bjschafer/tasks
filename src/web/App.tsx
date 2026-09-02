@@ -6,6 +6,7 @@ import { ToastProvider, useToast } from "./components/Toast";
 import { describeError } from "./format";
 import { RouterProvider, useRouter } from "./router";
 import { Backlog } from "./screens/Backlog";
+import { Help } from "./screens/Help";
 import { ItemDetail } from "./screens/ItemDetail";
 import { Now } from "./screens/Now";
 import { QuickAdd } from "./screens/QuickAdd";
@@ -38,6 +39,8 @@ function Screens() {
       return <ItemDetail id={route.id} />;
     case "add":
       return <QuickAdd />;
+    case "help":
+      return <Help />;
     default:
       return <p className="empty-state">Page not found.</p>;
   }

@@ -12,6 +12,7 @@ export type Route =
   | { name: "review" }
   | { name: "item"; id: string }
   | { name: "add" }
+  | { name: "help" }
   | { name: "not-found" };
 
 function parse(pathname: string): Route {
@@ -19,6 +20,7 @@ function parse(pathname: string): Route {
   if (pathname === "/backlog") return { name: "backlog" };
   if (pathname === "/review") return { name: "review" };
   if (pathname === "/add") return { name: "add" };
+  if (pathname === "/help") return { name: "help" };
   const match = /^\/items\/([^/]+)$/.exec(pathname);
   if (match?.[1]) return { name: "item", id: decodeURIComponent(match[1]) };
   return { name: "not-found" };

@@ -6,6 +6,7 @@ import { CompleteDialog, type SpawnInput } from "../components/CompleteDialog";
 import { ItemCard } from "../components/ItemCard";
 import { ReasonPicker } from "../components/ReasonPicker";
 import { usePolling } from "../hooks";
+import { Link } from "../router";
 
 export function Now() {
   const { me, refreshMe, reportError } = useApp();
@@ -51,7 +52,10 @@ export function Now() {
       </header>
       {loading && items.length === 0 && <p className="empty-state">Loading…</p>}
       {!loading && items.length === 0 && (
-        <p className="empty-state">Nothing in Now. Promote something from the backlog.</p>
+        <p className="empty-state">
+          Nothing in Now. Promote something from the <Link to="/backlog">backlog</Link>, or read{" "}
+          <Link to="/help">how this works</Link>.
+        </p>
       )}
       <ul className="item-list">
         {items.map((item) => (

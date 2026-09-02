@@ -5,6 +5,7 @@ import { ApiRequestError, patchItem, promoteItem } from "./api";
 
 interface PollingResult<T> {
   data: T | null;
+  /** True only until the first result arrives. Background refreshes never set it. */
   loading: boolean;
   error: unknown;
   refetch: () => void;
@@ -14,6 +15,10 @@ interface PollingResult<T> {
  * Fetches on mount/dep change, every 30s, and on tab focus/visibility
  * (spec §10 polling). `deps` should include everything the fetcher closes
  * over, same as useEffect.
+ *
+ * Background refreshes keep the previous data on screen and never flip
+ * `loading`, so a poll does not flash the list or empty state. Overlapping
+ * runs are dropped, and focus/visibility (which fire together) are throttled.
  */
 export function usePolling<T>(fetcher: () => Promise<T>, deps: DependencyList): PollingResult<T> {
   const [data, setData] = useState<T | null>(null);
@@ -21,9 +26,13 @@ export function usePolling<T>(fetcher: () => Promise<T>, deps: DependencyList): 
   const [loading, setLoading] = useState(true);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
+  const inFlight = useRef(false);
+  const lastRun = useRef(0);
 
   const run = useCallback(() => {
-    setLoading(true);
+    if (inFlight.current) return;
+    inFlight.current = true;
+    lastRun.current = Date.now();
     fetcherRef
       .current()
       .then((result) => {
@@ -34,23 +43,28 @@ export function usePolling<T>(fetcher: () => Promise<T>, deps: DependencyList): 
         setError(err);
       })
       .finally(() => {
+        inFlight.current = false;
         setLoading(false);
       });
     // fetcherRef always points at the latest fetcher; deps drive re-subscription below.
   }, []);
 
   useEffect(() => {
+    setData(null);
+    setLoading(true);
     run();
     const interval = setInterval(run, 30_000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") run();
+    const onWake = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastRun.current < 3_000) return;
+      run();
     };
-    window.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", run);
+    window.addEventListener("visibilitychange", onWake);
+    window.addEventListener("focus", onWake);
     return () => {
       clearInterval(interval);
-      window.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", run);
+      window.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("focus", onWake);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, ...deps]);

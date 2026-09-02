@@ -533,3 +533,33 @@ dialog.picker-dialog::backdrop {
     grid-template-columns: 1fr 1fr 1fr;
   }
 }
+
+/* Help page */
+.help section {
+  margin-bottom: 1.5rem;
+}
+
+.help h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.4rem;
+}
+
+.help p,
+.help li {
+  color: var(--text-dim);
+  margin: 0 0 0.6rem;
+}
+
+.help strong {
+  color: var(--text);
+}
+
+.help ul {
+  padding-left: 1.2rem;
+  margin: 0;
+}
+
+.help a,
+.empty-state a {
+  color: var(--accent);
+}

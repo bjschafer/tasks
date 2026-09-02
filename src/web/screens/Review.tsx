@@ -18,12 +18,13 @@ export function Review() {
   const [current, setCurrent] = useState<Item | null>(null);
   const [remaining, setRemaining] = useState(0);
   const [done, setDone] = useState(false);
-  const [loading, setLoading] = useState(true);
+  // Only the very first fetch shows a loading state; later ones keep the
+  // current card on screen until the next one arrives, so nothing flashes.
+  const [initialised, setInitialised] = useState(false);
   const [dropTarget, setDropTarget] = useState<Item | null>(null);
   const [skipped] = useState<Set<string>>(() => new Set());
 
   const fetchNext = useCallback(() => {
-    setLoading(true);
     reviewNext("me")
       .then((res) => {
         if (!res.item || skipped.has(res.item.id)) {
@@ -36,7 +37,7 @@ export function Review() {
         setRemaining(res.remaining);
       })
       .catch((err: unknown) => reportError(err))
-      .finally(() => setLoading(false));
+      .finally(() => setInitialised(true));
   }, [reportError, skipped]);
 
   useEffect(() => {
@@ -76,7 +77,7 @@ export function Review() {
     }
   };
 
-  if (loading && !current) {
+  if (!initialised) {
     return (
       <div className="screen">
         <h1>Review</h1>
