@@ -16,7 +16,19 @@ Service-token requests may only call `POST /items` and must name the actor. The 
 
 ## iOS Shortcut (Braxton)
 
-Create a Shortcut with a "Get Contents of URL" action:
+`scripts/shortcut.py` generates the Shortcut with the service token baked in. Run it on a Mac signed into the same iCloud account as the phone, then sign and import; it syncs to the iPhone on its own.
+
+```sh
+python3 scripts/shortcut.py "$TMPDIR/Add Task.unsigned.shortcut"
+shortcuts sign -m anyone -i "$TMPDIR/Add Task.unsigned.shortcut" -o ~/Downloads/"Add Task.shortcut"
+open ~/Downloads/"Add Task.shortcut"    # click Add Shortcut
+```
+
+The generated file contains the client secret: keep it out of the repo, and regenerate it if the token is rotated.
+
+What the Shortcut does: takes shared text (or asks for text when run from Siri or the Home Screen), uses the first line as the title and any further lines as the note, and posts it with `source: shortcut`. The `Idempotency-Key` is a hash of the text plus the current minute, so a retried run dedupes. It shows an "Added" notification on success. Sharing a big blob is fine on purpose: split it into items later from Review or the item page.
+
+If an action shows as broken after import, the equivalent hand-built Shortcut is a "Get Contents of URL" action:
 
 | field                            | value                                                                                                        |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -25,11 +37,11 @@ Create a Shortcut with a "Get Contents of URL" action:
 | Header `CF-Access-Client-Id`     | client id from above                                                                                         |
 | Header `CF-Access-Client-Secret` | client secret from above                                                                                     |
 | Header `X-Actor`                 | `braxton@cmdcentral.xyz`                                                                                     |
-| Header `Idempotency-Key`         | a UUID (use a "Generate UUID" action, or `Shortcut Input` hashed)                                            |
+| Header `Idempotency-Key`         | a hash of the input text plus the current time                                                               |
 | Header `Content-Type`            | `application/json`                                                                                           |
 | Request body (JSON)              | `title` = Shortcut input (or "Ask each time"), optional `note`, optional `due_at` (`YYYY-MM-DD` for all-day) |
 
-Enable "Show in Share Sheet" and "Use with Siri". The same key sent twice within 24 hours creates one item, so a retried Shortcut is safe.
+Enable "Show in Share Sheet"; any Shortcut can already be run by name from Siri.
 
 ## Android (Jackie)
 

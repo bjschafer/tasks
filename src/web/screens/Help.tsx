@@ -113,9 +113,9 @@ export function Help() {
       <section>
         <h2>Who sees what</h2>
         <p>
-          Items are household only unless you tick <strong>Share with Tony</strong> when adding
-          or editing one. Shared items show a "Shared" badge. A Tony sees and creates only
-          shared items, and can hand them back to "Anyone" but not to a specific person.
+          Items are household only unless you tick <strong>Share with Tony</strong> when adding or
+          editing one. Shared items show a "Shared" badge. A Tony sees and creates only shared
+          items, and can hand them back to "Anyone" but not to a specific person.
         </p>
       </section>
     </div>
