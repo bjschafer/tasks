@@ -925,27 +925,34 @@ dialog.picker-dialog::backdrop {
 /* Two-pane item view, wide screens only (App decides whether the list pane
    mounts at all). The panes scroll together; the column is wider than the
    single-column 640px so both halves stay readable. */
+/* The shell fills the window, so the wide margins either side of the column
+   are part of the page you click to put the item away rather than dead
+   space; App owns that click. */
+.two-pane-shell {
+  height: calc(100vh - var(--nav-height));
+}
+
 .two-pane {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   gap: 8px;
   max-width: var(--wide-column);
   margin: 0 auto;
+  height: 100%;
 }
 
 /* Each pane scrolls on its own, so reading a long item does not scroll the
    list you are picking from out of sight. They take the height rather than
-   growing into it: a short list still fills its column, so the empty space
-   under it belongs to the pane and can be clicked to close the item. */
+   growing into it, so a short list still fills its column. */
 .two-pane-list,
 .two-pane-detail {
-  height: calc(100vh - var(--nav-height));
+  height: 100%;
   overflow-y: auto;
 }
 
-/* The panes already fill the viewport; the tab bar's clearance would only
-   add a second scrollbar behind them. */
-.app-main:has(.two-pane) {
+/* The shell already fills the viewport; the tab bar's clearance would only
+   add a second scrollbar behind it. */
+.app-main:has(.two-pane-shell) {
   padding-bottom: 0;
 }
 
@@ -953,8 +960,6 @@ dialog.picker-dialog::backdrop {
   max-width: none;
 }
 
-/* Clicking anywhere here that is not itself a control closes the item beside
-   it; App owns that click. */
 .two-pane-list {
   border-right: 1px solid var(--border);
   min-width: 0;

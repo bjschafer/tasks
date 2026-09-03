@@ -97,16 +97,21 @@ function Screens() {
     navigate(listPath(listRoute), { replace: true });
   }, [listRoute, navigate]);
 
-  // Listeners rather than JSX handlers: the pane is a region you click past,
-  // not a control, and Escape has to work wherever the focus happens to be.
-  const listPane = useRef<HTMLDivElement>(null);
+  // Listeners rather than JSX handlers: the page around the item is a region
+  // you click past, not a control, and Escape has to work wherever the focus
+  // happens to be. The shell spans the window, so the wide margins either
+  // side of the column close the item too.
+  const shell = useRef<HTMLDivElement>(null);
   const closable = wide && route.name === "item";
   useEffect(() => {
-    const pane = listPane.current;
+    const pane = shell.current;
     if (!closable || !pane) return;
     const onClick = (e: MouseEvent) => {
-      // Anything the list itself handles keeps its own meaning.
-      if ((e.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+      const target = e.target as HTMLElement;
+      // The item's own pane is not a way out of itself, and anything that is
+      // a control keeps its own meaning wherever it sits.
+      if (target.closest(".two-pane-detail")) return;
+      if (target.closest("a, button, input, select, textarea, label")) return;
       closeDetail();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -126,17 +131,17 @@ function Screens() {
   if (route.name === "item") {
     if (!wide) return <ItemDetail id={route.id} />;
     return (
-      <div className="two-pane">
-        <div className="two-pane-list" ref={listPane}>
-          {listScreen(listRoute)}
-        </div>
-        <div className="two-pane-detail">
-          <ItemDetail
-            id={route.id}
-            key={route.id}
-            onDirtyChange={setDetailDirty}
-            onSaved={savedDetail}
-          />
+      <div className="two-pane-shell" ref={shell}>
+        <div className="two-pane">
+          <div className="two-pane-list">{listScreen(listRoute)}</div>
+          <div className="two-pane-detail">
+            <ItemDetail
+              id={route.id}
+              key={route.id}
+              onDirtyChange={setDetailDirty}
+              onSaved={savedDetail}
+            />
+          </div>
         </div>
       </div>
     );

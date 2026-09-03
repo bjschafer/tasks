@@ -274,6 +274,26 @@ test.describe("wide screens", () => {
     await expect(page).toHaveURL("/");
   });
 
+  test("the empty page beside the column closes the item", async ({ page, request }) => {
+    const title = `Gutter ${Date.now()}`;
+    const item = await api<Item>(request, "/items", {
+      method: "POST",
+      data: { title, source: "web" },
+    });
+
+    await page.goto(`/items/${item.id}`);
+    await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+
+    // The column is narrower than the window, so most of what looks like
+    // "beside the item" is the margin around it, not either pane.
+    const column = await page.locator(".two-pane").boundingBox();
+    if (!column) throw new Error("the two-pane column is not on screen");
+    expect(column.x).toBeGreaterThan(40);
+    await page.mouse.click(20, 500);
+
+    await expect(page).toHaveURL("/backlog");
+  });
+
   test("saving closes the item back onto its list", async ({ page, request }) => {
     const title = `Save closes ${Date.now()}`;
     const item = await api<Item>(request, "/items", {
