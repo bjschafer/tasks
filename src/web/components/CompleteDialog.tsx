@@ -1,8 +1,9 @@
 import type { FormEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Item, SpawnInput } from "../../shared/api";
 import { draftItems } from "../api";
 import { DraftList, draftRow, toSpawnInputs, type DraftRow } from "./DraftList";
+import { useDialog } from "./useDialog";
 
 interface Props {
   item: Item | null;
@@ -19,17 +20,13 @@ interface Props {
  * way nothing is created until Complete is submitted.
  */
 export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useDialog(item !== null, onClose);
   const [found, setFound] = useState("");
   const [wantSpawn, setWantSpawn] = useState(false);
   const [rows, setRows] = useState<DraftRow[]>([]);
   const [suggesting, setSuggesting] = useState(false);
 
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (item && !dialog.open) dialog.showModal();
-    if (!item && dialog.open) dialog.close();
     if (item) {
       setFound("");
       setWantSpawn(false);
@@ -77,17 +74,21 @@ export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
         {item.is_look && (
           <>
             <label>
-              What did you find
+              What did you find (required)
               <textarea value={found} onChange={(e) => setFound(e.target.value)} rows={4} />
             </label>
             <button
               type="button"
               className="secondary"
               disabled={!found.trim() || suggesting}
+              title={found.trim() ? undefined : "Write what you found first"}
               onClick={() => void handleSuggest()}
             >
               {suggesting ? "Thinking…" : "Suggest follow-ups"}
             </button>
+            {!found.trim() && (
+              <p className="picker-hint">Write what you found to get follow-up suggestions.</p>
+            )}
             <DraftList rows={rows} onChange={setRows} />
           </>
         )}

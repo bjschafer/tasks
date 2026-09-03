@@ -21,11 +21,21 @@ export function Nav() {
     <nav className="app-nav">
       <div className="nav-inner">
         {LINKS.map((link) => (
-          <Link key={link.to} to={link.to} className={cls(link.matches.includes(route.name))}>
+          <Link
+            key={link.to}
+            to={link.to}
+            className={cls(link.matches.includes(route.name))}
+            current={link.matches.includes(route.name)}
+          >
             {link.label}
           </Link>
         ))}
-        <Link to="/help" className={cls(route.name === "help", "nav-help")} aria-label="Help">
+        <Link
+          to="/help"
+          className={cls(route.name === "help", "nav-help")}
+          current={route.name === "help"}
+          aria-label="Help"
+        >
           <span className="nav-help-short" aria-hidden="true">
             ?
           </span>

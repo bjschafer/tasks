@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
 import { ANYONE, type UserSummary } from "../../shared/api";
+import { useDialog } from "./useDialog";
 
 interface Props {
   open: boolean;
@@ -11,14 +11,7 @@ interface Props {
 
 /** Reassign target picker: me, anyone, or another known user by name. */
 export function ReassignDialog({ open, meEmail, users, onSelect, onClose }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+  const ref = useDialog(open, onClose);
 
   const others = users.filter((u) => u.email !== meEmail);
 

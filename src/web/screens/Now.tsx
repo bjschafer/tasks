@@ -77,6 +77,7 @@ export function Now() {
       </ul>
       <ReasonPicker
         open={demoteTarget !== null}
+        item={demoteTarget}
         onSelect={handleDemote}
         onClose={() => setDemoteTarget(null)}
       />

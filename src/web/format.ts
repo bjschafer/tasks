@@ -61,6 +61,35 @@ export function relativeTime(iso: string): string {
   return future ? `in ${rounded} ${plural}` : `${rounded} ${plural} ago`;
 }
 
+/**
+ * Due dates as a person reads them: the near ones by name, the rest by date.
+ * `due_at` is either a plain YYYY-MM-DD (all day) or a full timestamp, so both
+ * are compared on local calendar days.
+ */
+export function dueLabel(dueAt: string): { text: string; overdue: boolean; soon: boolean } {
+  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.exec(dueAt);
+  const due = dayOnly ? new Date(`${dueAt}T00:00:00`) : new Date(dueAt);
+  if (Number.isNaN(due.getTime())) return { text: `Due ${dueAt}`, overdue: false, soon: false };
+
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(due) - startOfDay(new Date())) / 86_400_000);
+  const time = dayOnly
+    ? ""
+    : ` ${due.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+
+  let text: string;
+  if (days === 0) text = `Due today${time}`;
+  else if (days === 1) text = `Due tomorrow${time}`;
+  else if (days === -1) text = "Due yesterday";
+  else if (days < 0) text = `${Math.abs(days)} days overdue`;
+  else if (days <= 6) {
+    text = `Due ${due.toLocaleDateString(undefined, { weekday: "long" })}${time}`;
+  } else {
+    text = `Due ${due.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+  }
+  return { text, overdue: days < 0, soon: days >= 0 && days <= 1 };
+}
+
 export function ageDays(iso: string): number {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return 0;

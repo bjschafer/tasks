@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Item } from "../../shared/api";
 import { ANYONE } from "../../shared/api";
-import { relativeTime, sizeLabel } from "../format";
+import { dueLabel, relativeTime, sizeLabel } from "../format";
 import { useApp } from "../App";
 import { Link } from "../router";
 
@@ -21,6 +21,7 @@ export function ItemCard({ item, actions }: Props) {
   const { me, personName } = useApp();
   const owner = item.assignee === ANYONE ? "anyone" : item.assignee === me.email ? "me" : "other";
   const finished = item.state === "done" || item.state === "dropped";
+  const due = item.due_at && !finished ? dueLabel(item.due_at) : null;
   return (
     <li className={`item-card assignee-${owner}`}>
       <div className="item-card-main">
@@ -31,6 +32,13 @@ export function ItemCard({ item, actions }: Props) {
           {item.state === "done" && <span className="badge badge-done">Done</span>}
           {item.state === "dropped" && <span className="badge badge-dropped">Dropped</span>}
           {item.is_look && <span className="badge badge-look">Look</span>}
+          {due && (
+            <span
+              className={`badge badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}
+            >
+              {due.text}
+            </span>
+          )}
           <span className="item-size">{sizeLabel(item.size)}</span>
           {owner === "anyone" && <span className="badge badge-anyone">Anyone</span>}
           {owner === "other" && <span className="badge">{personName(item.assignee)}</span>}

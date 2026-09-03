@@ -1,6 +1,7 @@
 import type { FormEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Item } from "../../shared/api";
+import { useDialog } from "./useDialog";
 
 interface Props {
   item: Item | null;
@@ -10,14 +11,10 @@ interface Props {
 
 /** Drop reason is always optional (DropBody.reason?); this just collects it. */
 export function DropDialog({ item, onSubmit, onClose }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useDialog(item !== null, onClose);
   const [reason, setReason] = useState("");
 
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (item && !dialog.open) dialog.showModal();
-    if (!item && dialog.open) dialog.close();
     if (item) setReason("");
   }, [item]);
 

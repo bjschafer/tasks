@@ -5,6 +5,7 @@ import { ApiRequestError, getMe, getUsers } from "./api";
 import { Nav } from "./components/Nav";
 import { ToastProvider, useToast } from "./components/Toast";
 import { describeError } from "./format";
+import type { Route } from "./router";
 import { RouterProvider, useRouter } from "./router";
 import { Backlog } from "./screens/Backlog";
 import { Done } from "./screens/Done";
@@ -32,8 +33,27 @@ export function useApp(): AppContextValue {
   return ctx;
 }
 
+const TITLES: Record<Route["name"], string> = {
+  now: "Now",
+  backlog: "Backlog",
+  review: "Review",
+  done: "Done",
+  item: "Item",
+  add: "Quick add",
+  help: "How this works",
+  "not-found": "Not found",
+};
+
+/** Every history entry and browser tab said "Tasks" otherwise. */
+function useDocumentTitle(route: Route) {
+  useEffect(() => {
+    document.title = route.name === "now" ? "Tasks" : `${TITLES[route.name]} - Tasks`;
+  }, [route]);
+}
+
 function Screens() {
   const { route } = useRouter();
+  useDocumentTitle(route);
   switch (route.name) {
     case "now":
       return <Now />;

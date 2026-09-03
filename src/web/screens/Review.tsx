@@ -8,6 +8,7 @@ import { SplitDialog } from "../components/SplitDialog";
 import { SwapDialog } from "../components/SwapDialog";
 import { ageDays } from "../format";
 import { usePromoteFlow } from "../hooks";
+import { Link } from "../router";
 
 /**
  * GET /review/next returns the oldest untouched item each call; it has no
@@ -92,7 +93,10 @@ export function Review() {
     return (
       <div className="screen">
         <h1>Review</h1>
-        <p className="empty-state">Review done.</p>
+        <p className="empty-state">
+          Nothing to review. Items show up here once nobody has touched them for a week, oldest
+          first. In the meantime, the <Link to="/backlog">backlog</Link> has everything.
+        </p>
       </div>
     );
   }
@@ -129,6 +133,7 @@ export function Review() {
       </div>
       <SizePicker
         open={promote.sizeTarget !== null}
+        item={promote.sizeTarget}
         onSelect={promote.chooseSize}
         onClose={promote.cancel}
         title="Pick a size to promote"

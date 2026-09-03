@@ -21,7 +21,12 @@ export default defineConfig({
   // pass catches the wider layouts. WebKit is the engine iOS will run it in.
   projects: [
     { name: "mobile", use: { ...devices["iPhone 14"] } },
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    // flows.spec.ts writes to the shared local D1, so only one project runs it.
+    {
+      name: "desktop",
+      use: { ...devices["Desktop Chrome"] },
+      testIgnore: /flows\.spec\.ts/,
+    },
   ],
   webServer: {
     command: "bun run dev",

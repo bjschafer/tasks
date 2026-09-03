@@ -1,6 +1,6 @@
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
-import type { ItemDetailResponse, Size } from "../../shared/api";
+import type { ItemDetailResponse, ItemState, Size } from "../../shared/api";
 import { SIZES } from "../../shared/api";
 import { useApp } from "../App";
 import { getItem, patchItem } from "../api";
@@ -11,6 +11,13 @@ import { Link, useRouter } from "../router";
 interface Props {
   id: string;
 }
+
+const STATE_LABELS: Record<ItemState, string> = {
+  backlog: "In the backlog",
+  now: "In Now",
+  done: "Done",
+  dropped: "Dropped",
+};
 
 function splitDueAt(dueAt: string | null): { date: string; time: string; hasTime: boolean } {
   if (!dueAt) return { date: "", time: "", hasTime: false };
@@ -98,13 +105,14 @@ export function ItemDetail({ id }: Props) {
       <button type="button" className="back-link" onClick={() => back("/backlog")}>
         <span aria-hidden="true">&#8249;</span> Back
       </button>
-      {(detail.state === "backlog" || detail.state === "now") && (
-        <div className="dialog-actions">
+      <header className="screen-header">
+        <h1>{detail.title}</h1>
+        {(detail.state === "backlog" || detail.state === "now") && (
           <button type="button" className="secondary" onClick={() => setSplitting(true)}>
             Split
           </button>
-        </div>
-      )}
+        )}
+      </header>
       <form className="detail-form" onSubmit={handleSave}>
         <label>
           Title
@@ -159,7 +167,7 @@ export function ItemDetail({ id }: Props) {
         </div>
       </form>
       <section className="detail-facts">
-        <p>State: {detail.state}</p>
+        <p>State: {STATE_LABELS[detail.state]}</p>
         <p>Assignee: {personName(detail.assignee)}</p>
         <p>{detail.scope === "all" ? "Shared with Tony" : "Household only"}</p>
         {detail.is_look && <p>This is a look.</p>}
@@ -178,7 +186,7 @@ export function ItemDetail({ id }: Props) {
             .map((evt) => (
               <li key={evt.id} className="timeline-item">
                 <span className="timeline-time">{relativeTime(evt.at)}</span>
-                <span className="timeline-actor">{evt.actor}</span>
+                <span className="timeline-actor">{personName(evt.actor)}</span>
                 <span className="timeline-desc">{describeEvent(evt)}</span>
               </li>
             ))}

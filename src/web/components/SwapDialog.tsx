@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
 import type { Item } from "../../shared/api";
 import { sizeLabel } from "../format";
+import { useDialog } from "./useDialog";
 
 interface Props {
   now: Item[] | null;
@@ -10,14 +10,7 @@ interface Props {
 
 /** Shown on a now_full error (R5): pick one of the current Now items to swap out. */
 export function SwapDialog({ now, onSelect, onClose }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (now && !dialog.open) dialog.showModal();
-    if (!now && dialog.open) dialog.close();
-  }, [now]);
+  const ref = useDialog(now !== null, onClose);
 
   return (
     <dialog ref={ref} className="picker-dialog" onClose={onClose}>

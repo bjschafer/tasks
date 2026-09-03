@@ -132,7 +132,16 @@ export function Backlog() {
       <div className="chip-row">
         <button
           type="button"
+          className={filter === "default" ? "chip active" : "chip"}
+          aria-pressed={filter === "default"}
+          onClick={() => setFilter("default")}
+        >
+          Mine + Anyone
+        </button>
+        <button
+          type="button"
           className={filter === "mine" ? "chip active" : "chip"}
+          aria-pressed={filter === "mine"}
           onClick={() => setFilter("mine")}
         >
           Mine
@@ -140,6 +149,7 @@ export function Backlog() {
         <button
           type="button"
           className={filter === ANYONE ? "chip active" : "chip"}
+          aria-pressed={filter === ANYONE}
           onClick={() => setFilter(ANYONE)}
         >
           Anyone
@@ -149,13 +159,18 @@ export function Backlog() {
             key={email}
             type="button"
             className={filter === email ? "chip active" : "chip"}
+            aria-pressed={filter === email}
             onClick={() => setFilter(email)}
           >
             {name}
           </button>
         ))}
       </div>
-      {visible.length === 0 && <p className="empty-state">Nothing here.</p>}
+      {visible.length === 0 && (
+        <p className="empty-state">
+          {allItems.length === 0 ? "The backlog is empty." : "Nothing matches this filter."}
+        </p>
+      )}
       <ul className="item-list">
         {visible.map((item) => (
           <ItemCard
@@ -187,6 +202,7 @@ export function Backlog() {
       </ul>
       <SizePicker
         open={promote.sizeTarget !== null}
+        item={promote.sizeTarget}
         onSelect={promote.chooseSize}
         onClose={promote.cancel}
         title="Pick a size to promote"

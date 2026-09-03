@@ -77,14 +77,19 @@ interface LinkProps {
   to: string;
   children: ReactNode;
   className?: string;
+  /** Marks the tab for the screen you are on; the active colour alone is not enough. */
+  current?: boolean;
+  "aria-label"?: string;
 }
 
-export function Link({ to, children, className }: LinkProps) {
+export function Link({ to, children, className, current, ...rest }: LinkProps) {
   const { navigate } = useRouter();
   return (
     <a
       href={to}
       className={className}
+      aria-current={current ? "page" : undefined}
+      {...rest}
       onClick={(e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();

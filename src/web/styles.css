@@ -190,11 +190,17 @@ button:disabled {
   gap: 10px;
 }
 
+/* The title is the way into an item, so it gets a real tap target: the link
+   text sits on one line but the hit area fills the top of the card. */
 .item-title {
+  display: block;
   font-size: 1.05em;
   font-weight: 600;
   text-decoration: none;
   color: var(--text);
+  padding: 6px 0;
+  margin: -6px 0;
+  min-height: var(--tap-min);
 }
 
 .item-meta {
@@ -232,6 +238,26 @@ button:disabled {
 .badge-dropped {
   background: var(--surface-raised);
   color: var(--text-dim);
+}
+
+/* Due dates stay quiet until they matter, so the colour still means something
+   when something is actually late. */
+.badge-due {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.badge-due.soon {
+  border-color: var(--text-dim);
+  color: var(--text);
+}
+
+.badge-due.overdue {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* Ownership at a glance: mine is striped in the accent, unclaimed is amber and dashed. */
@@ -279,7 +305,7 @@ button:disabled {
 .chip {
   border-radius: 999px;
   padding: 6px 14px;
-  min-height: 36px;
+  min-height: var(--tap-min);
   background: var(--surface);
   font-size: 0.875em;
 }
@@ -604,8 +630,12 @@ dialog.picker-dialog::backdrop {
   background: none;
 }
 
+/* Colour alone would not say which tab you are on, so the active one also
+   carries a bar and heavier text. */
 .nav-link.active {
   color: var(--accent);
+  font-weight: 700;
+  box-shadow: inset 0 3px 0 var(--accent);
 }
 
 .nav-help {
@@ -643,6 +673,7 @@ dialog.picker-dialog::backdrop {
 
   .nav-link.active {
     border-bottom-color: var(--accent);
+    box-shadow: none;
   }
 
   .nav-help {
@@ -661,6 +692,11 @@ dialog.picker-dialog::backdrop {
 
   .app-main {
     padding-bottom: 24px;
+  }
+
+  /* No bottom tab bar to clear up here. */
+  .toast-stack {
+    bottom: 24px;
   }
 }
 
