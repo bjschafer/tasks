@@ -53,9 +53,26 @@ export function MoreMenu({ label, actions }: Props): ReactNode {
         onClick={() => setOpen((v) => !v)}
       >
         More
-        <span aria-hidden="true" className="more-menu-caret">
-          ▾
-        </span>
+        {/* Drawn rather than typed: the ▾ glyph renders far smaller than the
+            label at any size, and this one matches the text stroke and turns
+            over when the menu is open. */}
+        <svg
+          className="more-menu-caret"
+          viewBox="0 0 12 12"
+          width="12"
+          height="12"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            d="M3 4.75 6 7.75 9 4.75"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </button>
       {open && (
         <div className="more-menu-list" id={menuId} role="menu">

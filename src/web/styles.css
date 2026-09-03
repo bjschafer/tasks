@@ -329,8 +329,12 @@ button:disabled {
 }
 
 .more-menu-caret {
-  font-size: 0.75em;
-  color: var(--text-dim);
+  flex: none;
+  transition: transform 120ms ease;
+}
+
+[aria-expanded="true"] > .more-menu-caret {
+  transform: rotate(180deg);
 }
 
 .more-menu-list {
