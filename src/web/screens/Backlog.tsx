@@ -14,10 +14,12 @@ import {
 } from "../api";
 import { DropDialog } from "../components/DropDialog";
 import { ItemCard } from "../components/ItemCard";
+import { MoreMenu } from "../components/MoreMenu";
 import { ReassignDialog } from "../components/ReassignDialog";
 import { SizePicker } from "../components/SizePicker";
 import { SwapDialog } from "../components/SwapDialog";
 import { usePolling, usePromoteFlow } from "../hooks";
+import { useRouter } from "../router";
 
 /**
  * "default" = mine + anyone, the base backlog view (spec §10.2), shown
@@ -27,6 +29,7 @@ type Filter = "default" | "mine" | "anyone" | string;
 
 export function Backlog() {
   const { me, users, refreshMe, reportError } = useApp();
+  const { route } = useRouter();
   const { data, refetch } = usePolling(() => getItems({ view: "backlog" }), []);
   const allItems = useMemo(() => data?.items ?? [], [data]);
 
@@ -176,25 +179,39 @@ export function Backlog() {
           <ItemCard
             key={item.id}
             item={item}
+            selected={route.name === "item" && route.id === item.id}
             actions={
               <>
                 <button type="button" onClick={() => promote.start(item)}>
                   Promote
                 </button>
-                <button type="button" className="secondary" onClick={() => handleToggleLook(item)}>
-                  {item.is_look ? "Unmark look" : "Mark look"}
-                </button>
-                {item.assignee === ANYONE && (
+                {/* One ownership slot: take it if nobody has, hand it on if someone has. */}
+                {item.assignee === ANYONE ? (
                   <button type="button" className="secondary" onClick={() => handleClaim(item)}>
                     Claim
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setReassignTarget(item)}
+                  >
+                    Reassign
+                  </button>
                 )}
-                <button type="button" className="secondary" onClick={() => setReassignTarget(item)}>
-                  Reassign
-                </button>
-                <button type="button" className="danger" onClick={() => setDropTarget(item)}>
-                  Drop
-                </button>
+                <MoreMenu
+                  label={item.title}
+                  actions={[
+                    {
+                      label: item.is_look ? "Unmark look" : "Mark look",
+                      onSelect: () => void handleToggleLook(item),
+                    },
+                    ...(item.assignee === ANYONE
+                      ? [{ label: "Reassign", onSelect: () => setReassignTarget(item) }]
+                      : []),
+                    { label: "Drop", onSelect: () => setDropTarget(item), danger: true },
+                  ]}
+                />
               </>
             }
           />

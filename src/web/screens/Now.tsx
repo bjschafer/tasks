@@ -6,10 +6,11 @@ import { CompleteDialog } from "../components/CompleteDialog";
 import { ItemCard } from "../components/ItemCard";
 import { ReasonPicker } from "../components/ReasonPicker";
 import { usePolling } from "../hooks";
-import { Link } from "../router";
+import { Link, useRouter } from "../router";
 
 export function Now() {
   const { me, refreshMe, reportError } = useApp();
+  const { route } = useRouter();
   const { data, loading, refetch } = usePolling(() => getItems({ view: "now" }), []);
   const [demoteTarget, setDemoteTarget] = useState<Item | null>(null);
   const [completeTarget, setCompleteTarget] = useState<Item | null>(null);
@@ -62,6 +63,7 @@ export function Now() {
           <ItemCard
             key={item.id}
             item={item}
+            selected={route.name === "item" && route.id === item.id}
             actions={
               <>
                 <button type="button" onClick={() => setCompleteTarget(item)}>

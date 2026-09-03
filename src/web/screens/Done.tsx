@@ -3,6 +3,7 @@ import type { Item } from "../../shared/api";
 import { getItems } from "../api";
 import { ItemCard } from "../components/ItemCard";
 import { usePolling } from "../hooks";
+import { useRouter } from "../router";
 
 /** The API returns done and dropped together (view=done, last 30 days). */
 type Filter = "all" | "done" | "dropped";
@@ -14,6 +15,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 export function Done() {
+  const { route } = useRouter();
   const { data, loading } = usePolling(() => getItems({ view: "done" }), []);
   const [filter, setFilter] = useState<Filter>("all");
 
@@ -45,7 +47,11 @@ export function Done() {
       {!loading && visible.length === 0 && <p className="empty-state">Nothing here.</p>}
       <ul className="item-list">
         {visible.map((item) => (
-          <ItemCard key={item.id} item={item} />
+          <ItemCard
+            key={item.id}
+            item={item}
+            selected={route.name === "item" && route.id === item.id}
+          />
         ))}
       </ul>
     </div>

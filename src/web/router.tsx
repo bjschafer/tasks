@@ -28,8 +28,18 @@ function parse(pathname: string): Route {
   return { name: "not-found" };
 }
 
+/** The screens that are a list of items; an item detail belongs beside one. */
+export type ListRoute = Extract<Route, { name: "now" | "backlog" | "done" }>["name"];
+
+const LIST_ROUTES = new Set<string>(["now", "backlog", "done"]);
+
 interface RouterState {
   route: Route;
+  /**
+   * The last list you were on. On wide screens an item renders beside it, so
+   * opening one keeps its list in view instead of replacing it.
+   */
+  listRoute: ListRoute;
   navigate: (path: string, opts?: { replace?: boolean }) => void;
   /** Step back if we got here in-app, else go to `fallback`. */
   back: (fallback: string) => void;
@@ -41,9 +51,24 @@ const RouterContext = createContext<RouterState | null>(null);
 
 export function RouterProvider({ children }: { children: ReactNode }) {
   const [route, setRoute] = useState<Route>(() => parse(window.location.pathname));
+  const [listRoute, setListRoute] = useState<ListRoute>(() => {
+    const initial = parse(window.location.pathname);
+    return LIST_ROUTES.has(initial.name) ? (initial.name as ListRoute) : "backlog";
+  });
+
+  // Both are set wherever the route changes, rather than syncing one from the
+  // other in an effect.
+  const applyRoute = (next: Route) => {
+    setRoute(next);
+    if (LIST_ROUTES.has(next.name)) setListRoute(next.name as ListRoute);
+  };
 
   useEffect(() => {
-    const onPopState = () => setRoute(parse(window.location.pathname));
+    const onPopState = () => {
+      const next = parse(window.location.pathname);
+      setRoute(next);
+      if (LIST_ROUTES.has(next.name)) setListRoute(next.name as ListRoute);
+    };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
@@ -53,7 +78,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     // app screen rather than whatever was open before the PWA.
     if (opts?.replace) window.history.replaceState(APP_ENTRY, "", path);
     else window.history.pushState(APP_ENTRY, "", path);
-    setRoute(parse(path));
+    applyRoute(parse(path));
   };
 
   const back = (fallback: string) => {
@@ -62,7 +87,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     else navigate(fallback, { replace: true });
   };
 
-  const value = useMemo(() => ({ route, navigate, back }), [route]);
+  const value = useMemo(() => ({ route, listRoute, navigate, back }), [route, listRoute]);
 
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }

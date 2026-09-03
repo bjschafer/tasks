@@ -206,7 +206,37 @@ export async function listItems(c: AppContext): Promise<Response> {
   const { results } = await env.DB.prepare(sql)
     .bind(...params)
     .all<ItemRow>();
-  return c.json({ items: results.map(mapItem) });
+
+  const items = results.map(mapItem);
+  // The done screen shows why something was dropped, and that lives in the
+  // event, not on the row (spec §12).
+  if (view === "done") await attachDropReasons(env, items);
+  return c.json({ items });
+}
+
+/** Fills in `drop_reason` from each item's `dropped` event, in one query. */
+async function attachDropReasons(env: Env, items: Item[]): Promise<void> {
+  const dropped = items.filter((i) => i.state === "dropped");
+  if (dropped.length === 0) return;
+
+  const placeholders = dropped.map(() => "?").join(",");
+  const { results } = await env.DB.prepare(
+    `SELECT item_id, payload FROM item_events
+     WHERE type = 'dropped' AND item_id IN (${placeholders})
+     ORDER BY at ASC`,
+  )
+    .bind(...dropped.map((i) => i.id))
+    .all<{ item_id: string; payload: string }>();
+
+  const reasons = new Map<string, string>();
+  for (const row of results) {
+    const payload = JSON.parse(row.payload) as { reason?: unknown };
+    // A split drops the original with reason "split"; the history renders that
+    // as the split it was, so it is not a reason to show here.
+    if (typeof payload.reason !== "string" || payload.reason === "split") continue;
+    reasons.set(row.item_id, payload.reason);
+  }
+  for (const item of dropped) item.drop_reason = reasons.get(item.id) ?? null;
 }
 
 export async function getItem(c: AppContext): Promise<Response> {

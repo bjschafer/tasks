@@ -1,3 +1,4 @@
+import { useMediaQuery } from "../hooks";
 import { Link, useRouter } from "../router";
 
 const LINKS: { to: string; label: string; matches: string[] }[] = [
@@ -15,10 +16,13 @@ const LINKS: { to: string; label: string; matches: string[] }[] = [
  */
 export function Nav() {
   const { route } = useRouter();
+  // The two-pane item view is wider than the single column, and the tab bar
+  // has to line up with whichever is on screen.
+  const twoPane = useMediaQuery("(min-width: 1080px)") && route.name === "item";
   const cls = (active: boolean, extra = "") =>
     `nav-link${active ? " active" : ""}${extra ? ` ${extra}` : ""}`;
   return (
-    <nav className="app-nav">
+    <nav className={twoPane ? "app-nav wide" : "app-nav"}>
       <div className="nav-inner">
         {LINKS.map((link) => (
           <Link

@@ -114,19 +114,23 @@ export function Review() {
           {ageDays(current.created_at)} days old, assigned to {personName(current.assignee)}
         </p>
       </div>
+      {/* Promote is the decision, so it is the only loud one; the rest are
+          the ways of not deciding yet. */}
       <div className="review-actions">
-        <button type="button" onClick={handleKeep}>
-          Keep
-        </button>
-        <button type="button" onClick={() => promote.start(current)}>
+        <button type="button" className="review-primary" onClick={() => promote.start(current)}>
           Promote
         </button>
-        <button type="button" onClick={() => void handleLook()}>
-          Look
-        </button>
-        <button type="button" onClick={() => setSplitTarget(current)}>
-          Split
-        </button>
+        <div className="review-secondary">
+          <button type="button" className="secondary" onClick={handleKeep}>
+            Keep
+          </button>
+          <button type="button" className="secondary" onClick={() => void handleLook()}>
+            Look
+          </button>
+          <button type="button" className="secondary" onClick={() => setSplitTarget(current)}>
+            Split
+          </button>
+        </div>
         <button type="button" className="danger" onClick={() => setDropTarget(current)}>
           Drop
         </button>

@@ -131,6 +131,59 @@ describe("GET /items", () => {
     expect(items.every((i) => i.completed_at !== null)).toBe(true);
   });
 
+  it("done view carries the drop reason from the event", async () => {
+    const withReason = await api("POST", "/items", { title: "abandoned" }, await as(BRAXTON));
+    const withReasonItem = (await withReason.json()) as Item;
+    await api(
+      "POST",
+      `/items/${withReasonItem.id}/drop`,
+      { reason: "Not this year" },
+      await as(BRAXTON),
+    );
+
+    const bare = await api("POST", "/items", { title: "no reason given" }, await as(BRAXTON));
+    const bareItem = (await bare.json()) as Item;
+    await api("POST", `/items/${bareItem.id}/drop`, {}, await as(BRAXTON));
+
+    const finished = await api("POST", "/items", { title: "finished" }, await as(BRAXTON));
+    const finishedItem = (await finished.json()) as Item;
+    await api("PATCH", `/items/${finishedItem.id}`, { size: "15m" }, await as(BRAXTON));
+    await api("POST", `/items/${finishedItem.id}/promote`, {}, await as(BRAXTON));
+    await api("POST", `/items/${finishedItem.id}/complete`, {}, await as(BRAXTON));
+
+    const res = await api("GET", "/items?view=done", undefined, await as(BRAXTON));
+    const { items } = (await res.json()) as ItemsResponse;
+    const byId = new Map(items.map((i) => [i.id, i]));
+    expect(byId.get(withReasonItem.id)?.drop_reason).toBe("Not this year");
+    expect(byId.get(bareItem.id)?.drop_reason).toBeNull();
+    // Nothing to explain about a completed item.
+    expect(byId.get(finishedItem.id)?.drop_reason).toBeUndefined();
+  });
+
+  it("a split does not read as a drop reason", async () => {
+    const parent = await api("POST", "/items", { title: "big job" }, await as(BRAXTON));
+    const parentItem = (await parent.json()) as Item;
+    const split = await api(
+      "POST",
+      `/items/${parentItem.id}/split`,
+      {
+        items: [
+          { title: "part one", size: "15m" },
+          { title: "part two", size: "15m" },
+        ],
+      },
+      await as(BRAXTON),
+    );
+    expect(split.status).toBe(200);
+
+    const res = await api("GET", "/items?view=done", undefined, await as(BRAXTON));
+    const { items } = (await res.json()) as ItemsResponse;
+    const parentAfter = items.find((i) => i.id === parentItem.id);
+    expect(parentAfter?.state).toBe("dropped");
+    // The history renders this as the split it was, so there is no reason to show.
+    expect(parentAfter?.drop_reason).toBeNull();
+  });
+
   it("done view can be narrowed to one assignee", async () => {
     const mine = await api("POST", "/items", { title: "my finished" }, await as(BRAXTON));
     const mineItem = (await mine.json()) as Item;

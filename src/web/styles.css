@@ -17,6 +17,8 @@
   --anyone-text: #2a1d00;
   --radius: 12px;
   --tap-min: 44px;
+  --wide-column: 1180px;
+  --nav-height: 52px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -149,7 +151,11 @@ button {
   font-weight: 500;
 }
 
-button:not(.secondary):not(.danger):not(.chip):not(.picker-cancel):not(.nav-link):not(.back-link) {
+/* The accent fill is the default for a button, and everything quieter opts
+   out by name. Add new quiet variants to this list. */
+button:not(.secondary):not(.danger):not(.chip):not(.picker-cancel):not(.nav-link):not(
+    .back-link
+  ):not(.more-menu-item) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
@@ -230,14 +236,18 @@ button:disabled {
   color: var(--anyone-text);
 }
 
+/* Done is the ordinary outcome on this screen, so it stays quiet; dropped is
+   the one worth spotting. */
 .badge-done {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
 }
 
 .badge-dropped {
   background: var(--surface-raised);
-  color: var(--text-dim);
+  border: 1px solid var(--text-dim);
+  color: var(--text);
 }
 
 /* Due dates stay quiet until they matter, so the colour still means something
@@ -270,6 +280,12 @@ button:disabled {
   border-color: var(--anyone);
 }
 
+/* The row whose detail is open in the pane beside it. */
+.item-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
 .item-found {
   margin: 4px 0 0;
   font-size: 0.875em;
@@ -283,23 +299,103 @@ button:disabled {
   font-style: italic;
 }
 
+/* Actions sit at their natural width. They used to grow to fill the row,
+   which made whichever button wrapped last, usually Drop, the widest control
+   on the card. */
 .item-card-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  align-items: center;
 }
 
-.item-card-actions button {
-  flex: 1 1 auto;
+.item-card-actions > button,
+.item-card-actions .more-menu-trigger {
+  flex: 0 0 auto;
   min-width: 96px;
 }
 
+/* More menu */
+.more-menu {
+  position: relative;
+  margin-left: auto;
+}
+
+.more-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.more-menu-caret {
+  font-size: 0.75em;
+  color: var(--text-dim);
+}
+
+.more-menu-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  gap: 2px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.more-menu-item {
+  background: none;
+  border: none;
+  border-radius: 8px;
+  text-align: left;
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.more-menu-item:hover {
+  background: var(--surface);
+}
+
+.more-menu-item.danger {
+  /* button.danger sets a surface fill; inside the menu everything is flat. */
+  background: none;
+  color: var(--danger);
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+}
+
 /* Chips */
+/* One line that scrolls, rather than two or three rows of chips pushing the
+   list itself off the screen. */
 .chip-row {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.chip-row::-webkit-scrollbar {
+  display: none;
+}
+
+.chip-row .chip {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 720px) {
+  .chip-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
 }
 
 .chip {
@@ -467,6 +563,23 @@ textarea {
   text-decoration: underline;
 }
 
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.detail-actions button {
+  flex: 0 0 auto;
+  min-width: 110px;
+}
+
+/* Kept away from the primary action, not next to it. */
+.detail-actions .danger {
+  margin-left: auto;
+}
+
 .detail-facts {
   margin-top: 20px;
   color: var(--text-dim);
@@ -584,14 +697,25 @@ dialog.picker-dialog::backdrop {
 }
 
 .review-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.review-secondary {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr;
   gap: 12px;
 }
 
 .review-actions button {
   min-height: 56px;
   font-size: 1.05em;
+  width: 100%;
+}
+
+.review-primary {
+  font-weight: 700;
 }
 
 /* Bottom nav */
@@ -665,6 +789,10 @@ dialog.picker-dialog::backdrop {
     gap: 4px;
   }
 
+  .app-nav.wide .nav-inner {
+    max-width: var(--wide-column);
+  }
+
   .nav-link {
     flex: 0 0 auto;
     padding: 14px 12px;
@@ -698,6 +826,45 @@ dialog.picker-dialog::backdrop {
   .toast-stack {
     bottom: 24px;
   }
+}
+
+/* Two-pane item view, wide screens only (App decides whether the list pane
+   mounts at all). The panes scroll together; the column is wider than the
+   single-column 640px so both halves stay readable. */
+.two-pane {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 8px;
+  max-width: var(--wide-column);
+  margin: 0 auto;
+  align-items: start;
+}
+
+/* Each pane scrolls on its own, so reading a long item does not scroll the
+   list you are picking from out of sight. */
+.two-pane-list,
+.two-pane-detail {
+  max-height: calc(100vh - var(--nav-height));
+  overflow-y: auto;
+}
+
+.two-pane .screen {
+  max-width: none;
+}
+
+.two-pane-list {
+  border-right: 1px solid var(--border);
+  min-width: 0;
+}
+
+.two-pane-detail {
+  min-width: 0;
+}
+
+/* The list is the way back on this layout, so the detail's own Back link
+   would only be confusing. */
+.two-pane-detail .back-link {
+  display: none;
 }
 
 /* Toasts */

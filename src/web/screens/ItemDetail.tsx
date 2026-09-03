@@ -1,11 +1,23 @@
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
-import type { ItemDetailResponse, ItemState, Size } from "../../shared/api";
+import type {
+  DemoteReason,
+  ItemDetailResponse,
+  ItemState,
+  Size,
+  SpawnInput,
+} from "../../shared/api";
 import { SIZES } from "../../shared/api";
 import { useApp } from "../App";
-import { getItem, patchItem } from "../api";
+import { completeItem, demoteItem, dropItem, getItem, patchItem } from "../api";
+import { CompleteDialog } from "../components/CompleteDialog";
+import { DropDialog } from "../components/DropDialog";
+import { ReasonPicker } from "../components/ReasonPicker";
+import { SizePicker } from "../components/SizePicker";
 import { SplitDialog } from "../components/SplitDialog";
+import { SwapDialog } from "../components/SwapDialog";
 import { describeEvent, relativeTime, sizeLabel } from "../format";
+import { usePromoteFlow } from "../hooks";
 import { Link, useRouter } from "../router";
 
 interface Props {
@@ -31,7 +43,7 @@ function splitDueAt(dueAt: string | null): { date: string; time: string; hasTime
 }
 
 export function ItemDetail({ id }: Props) {
-  const { me, personName, reportError } = useApp();
+  const { me, personName, refreshMe, reportError } = useApp();
   const { navigate, back } = useRouter();
   const [detail, setDetail] = useState<ItemDetailResponse | null>(null);
   const [title, setTitle] = useState("");
@@ -43,6 +55,9 @@ export function ItemDetail({ id }: Props) {
   const [shared, setShared] = useState(false);
   const [saving, setSaving] = useState(false);
   const [splitting, setSplitting] = useState(false);
+  const [completing, setCompleting] = useState(false);
+  const [demoting, setDemoting] = useState(false);
+  const [dropping, setDropping] = useState(false);
 
   const load = useCallback(() => {
     getItem(id)
@@ -92,6 +107,43 @@ export function ItemDetail({ id }: Props) {
     }
   };
 
+  const afterTransition = () => {
+    load();
+    refreshMe();
+  };
+
+  const promote = usePromoteFlow(reportError, afterTransition);
+
+  const handleComplete = async (found: string | undefined, spawns: SpawnInput[]) => {
+    setCompleting(false);
+    try {
+      await completeItem(id, { found, spawn: spawns.length ? spawns : undefined });
+      afterTransition();
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
+  const handleDemote = async (reason: DemoteReason) => {
+    setDemoting(false);
+    try {
+      await demoteItem(id, { reason });
+      afterTransition();
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
+  const handleDrop = async (reason: string | undefined) => {
+    setDropping(false);
+    try {
+      await dropItem(id, { reason });
+      afterTransition();
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
   if (!detail) {
     return (
       <div className="screen">
@@ -107,12 +159,32 @@ export function ItemDetail({ id }: Props) {
       </button>
       <header className="screen-header">
         <h1>{detail.title}</h1>
-        {(detail.state === "backlog" || detail.state === "now") && (
+      </header>
+      {(detail.state === "backlog" || detail.state === "now") && (
+        <div className="detail-actions">
+          {detail.state === "backlog" && (
+            <button type="button" onClick={() => promote.start(detail)}>
+              Promote
+            </button>
+          )}
+          {detail.state === "now" && (
+            <>
+              <button type="button" onClick={() => setCompleting(true)}>
+                Complete
+              </button>
+              <button type="button" className="secondary" onClick={() => setDemoting(true)}>
+                Demote
+              </button>
+            </>
+          )}
           <button type="button" className="secondary" onClick={() => setSplitting(true)}>
             Split
           </button>
-        )}
-      </header>
+          <button type="button" className="danger" onClick={() => setDropping(true)}>
+            Drop
+          </button>
+        </div>
+      )}
       <form className="detail-form" onSubmit={handleSave}>
         <label>
           Title
@@ -192,6 +264,35 @@ export function ItemDetail({ id }: Props) {
             ))}
         </ul>
       </section>
+      <SizePicker
+        open={promote.sizeTarget !== null}
+        item={promote.sizeTarget}
+        onSelect={promote.chooseSize}
+        onClose={promote.cancel}
+        title="Pick a size to promote"
+      />
+      <SwapDialog
+        now={promote.swapTarget?.now ?? null}
+        onSelect={promote.chooseSwap}
+        onClose={promote.cancel}
+      />
+      <CompleteDialog
+        item={completing ? detail : null}
+        onSubmit={handleComplete}
+        onClose={() => setCompleting(false)}
+        onError={reportError}
+      />
+      <ReasonPicker
+        open={demoting}
+        item={detail}
+        onSelect={handleDemote}
+        onClose={() => setDemoting(false)}
+      />
+      <DropDialog
+        item={dropping ? detail : null}
+        onSubmit={handleDrop}
+        onClose={() => setDropping(false)}
+      />
       <SplitDialog
         item={splitting ? detail : null}
         onDone={() => {

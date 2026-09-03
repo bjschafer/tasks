@@ -55,6 +55,12 @@ export interface Item {
   due_at: string | null;
   calendar_uid: string | null;
   found: string | null;
+  /**
+   * Why a dropped item was dropped, read from its `dropped` event rather than
+   * stored on the row (spec §12). Only populated where it is shown: the done
+   * view and the item detail.
+   */
+  drop_reason?: string | null;
   spawned_from: string | null;
   created_by: string;
   created_at: string;

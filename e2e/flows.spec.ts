@@ -40,12 +40,11 @@ async function api<T>(
 /** Now is per-person and capped, so a promote test needs the room first. */
 async function clearNow(request: APIRequestContext) {
   const { items } = await api<ItemsResponse>(request, "/items?view=now");
-  for (const item of items) {
-    await api(request, `/items/${item.id}/demote`, {
-      method: "POST",
-      data: { reason: "not_today" },
-    });
-  }
+  await Promise.all(
+    items.map((item) =>
+      api(request, `/items/${item.id}/demote`, { method: "POST", data: { reason: "not_today" } }),
+    ),
+  );
 }
 
 test("promoting an unclaimed item claims it in one press", async ({ page, request }) => {
@@ -98,15 +97,70 @@ test("the backlog filter chips can always get back to the default view", async (
 });
 
 test("a picker closes on a tap outside it", async ({ page, request }) => {
-  const title = `Reassign me ${Date.now()}`;
+  const title = `Hand over ${Date.now()}`;
   await api(request, "/items", { method: "POST", data: { title, source: "web" } });
 
   await page.goto("/backlog");
   const card = page.locator(".item-card", { hasText: title });
-  await card.getByRole("button", { name: "Reassign" }).click();
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Reassign", exact: true }).click();
   await expect(page.locator("dialog[open]")).toBeVisible();
 
   // Top-left of the viewport is backdrop for every dialog in the app.
   await page.mouse.click(8, 8);
   await expect(page.locator("dialog[open]")).toHaveCount(0);
+});
+
+test("a card's other actions live behind More", async ({ page, request }) => {
+  const title = `More menu ${Date.now()}`;
+  await api(request, "/items", { method: "POST", data: { title, size: "15m", source: "web" } });
+
+  await page.goto("/backlog");
+  const card = page.locator(".item-card", { hasText: title });
+  await expect(card).toBeVisible();
+
+  // Drop is not one of the buttons you can hit by accident.
+  await expect(card.getByRole("button", { name: "Drop" })).toHaveCount(0);
+
+  await card.getByRole("button", { name: `More actions for ${title}` }).click();
+  const menu = card.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Drop" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Mark look" })).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+});
+
+test("the item page can move an item without going back to a list", async ({ page, request }) => {
+  await clearNow(request);
+  const title = `Act here ${Date.now()}`;
+  const item = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title, size: "1h", source: "web" },
+  });
+
+  await page.goto(`/items/${item.id}`);
+  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Promote" }).click();
+
+  await expect(page.getByText("State: In Now")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Complete" })).toBeVisible();
+});
+
+test.describe("wide screens", () => {
+  test.use({ viewport: { width: 1440, height: 950 } });
+
+  test("opening an item keeps its list beside it", async ({ page, request }) => {
+    const title = `Two pane ${Date.now()}`;
+    await api(request, "/items", { method: "POST", data: { title, size: "15m", source: "web" } });
+
+    await page.goto("/backlog");
+    const card = page.locator(".item-card", { hasText: title });
+    await expect(card).toBeVisible();
+    await card.getByRole("link", { name: title }).click();
+
+    await expect(page.getByRole("heading", { name: "Backlog", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+    await expect(page.locator(".item-card.selected")).toContainText(title);
+  });
 });

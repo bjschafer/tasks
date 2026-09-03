@@ -1,7 +1,10 @@
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
+import type { Size } from "../../shared/api";
+import { ANYONE, SIZES } from "../../shared/api";
 import { useApp } from "../App";
 import { createItem } from "../api";
+import { sizeLabel } from "../format";
 import { useRouter } from "../router";
 
 /**
@@ -9,10 +12,12 @@ import { useRouter } from "../router";
  * share_target.action = "/add"): title/text/url arrive as query params.
  */
 export function QuickAdd() {
-  const { me, reportError } = useApp();
+  const { me, users, reportError } = useApp();
   const { navigate } = useRouter();
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
+  const [assignee, setAssignee] = useState(me.email);
+  const [size, setSize] = useState<Size | "">("");
   const [dueDate, setDueDate] = useState("");
   const [shared, setShared] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -35,6 +40,8 @@ export function QuickAdd() {
   const reset = () => {
     setTitle("");
     setNote("");
+    setAssignee(me.email);
+    setSize("");
     setDueDate("");
     setShared(false);
     setSubmitted(false);
@@ -47,6 +54,8 @@ export function QuickAdd() {
       await createItem({
         title,
         note: note || undefined,
+        assignee,
+        size: size === "" ? null : size,
         due_at: dueDate || undefined,
         scope: shared ? "all" : "household",
         source: viaShare ? "share" : "web",
@@ -82,11 +91,38 @@ export function QuickAdd() {
       <form className="detail-form" onSubmit={handleSubmit}>
         <label>
           Title
-          <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+          <input value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus />
         </label>
         <label>
           Note
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} />
+        </label>
+        {/* Both set here so a capture does not need a second trip through the
+            backlog to be assignable or promotable. */}
+        <label>
+          For
+          <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+            <option value={me.email}>Me</option>
+            <option value={ANYONE}>Anyone</option>
+            {users
+              .filter((u) => u.email !== me.email)
+              .map((u) => (
+                <option key={u.email} value={u.email}>
+                  {u.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label>
+          Size
+          <select value={size} onChange={(e) => setSize(e.target.value as Size | "")}>
+            <option value="">Not sized yet</option>
+            {SIZES.map((sz) => (
+              <option key={sz} value={sz}>
+                {sizeLabel(sz)}
+              </option>
+            ))}
+          </select>
         </label>
         <label>
           Due date

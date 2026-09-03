@@ -2,10 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { ANYONE } from "../shared/api";
 import type { Me, UserSummary } from "../shared/api";
 import { ApiRequestError, getMe, getUsers } from "./api";
+import { useMediaQuery } from "./hooks";
 import { Nav } from "./components/Nav";
 import { ToastProvider, useToast } from "./components/Toast";
 import { describeError } from "./format";
-import type { Route } from "./router";
+import type { ListRoute, Route } from "./router";
 import { RouterProvider, useRouter } from "./router";
 import { Backlog } from "./screens/Backlog";
 import { Done } from "./screens/Done";
@@ -51,9 +52,31 @@ function useDocumentTitle(route: Route) {
   }, [route]);
 }
 
+function listScreen(name: ListRoute) {
+  if (name === "now") return <Now />;
+  if (name === "done") return <Done />;
+  return <Backlog />;
+}
+
 function Screens() {
-  const { route } = useRouter();
+  const { route, listRoute } = useRouter();
+  const wide = useMediaQuery("(min-width: 1080px)");
   useDocumentTitle(route);
+
+  // Wide screens keep the list you came from beside the item, so opening one
+  // does not throw the list away. Phones get the detail on its own.
+  if (route.name === "item") {
+    if (!wide) return <ItemDetail id={route.id} />;
+    return (
+      <div className="two-pane">
+        <div className="two-pane-list">{listScreen(listRoute)}</div>
+        <div className="two-pane-detail">
+          <ItemDetail id={route.id} />
+        </div>
+      </div>
+    );
+  }
+
   switch (route.name) {
     case "now":
       return <Now />;
@@ -63,8 +86,6 @@ function Screens() {
       return <Review />;
     case "done":
       return <Done />;
-    case "item":
-      return <ItemDetail id={route.id} />;
     case "add":
       return <QuickAdd />;
     case "help":

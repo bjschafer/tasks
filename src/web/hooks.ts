@@ -72,6 +72,25 @@ export function usePolling<T>(fetcher: () => Promise<T>, deps: DependencyList): 
   return { data, loading, error, refetch: run };
 }
 
+/**
+ * Tracks a media query. Used to decide whether the two-pane list actually
+ * mounts: rendering it and hiding it in CSS would leave a second screen
+ * polling the API behind a display:none.
+ */
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const onChange = () => setMatches(mql.matches);
+    onChange();
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, [query]);
+
+  return matches;
+}
+
 interface PromoteFlowState {
   sizeTarget: Item | null;
   swapTarget: { item: Item; now: Item[] } | null;

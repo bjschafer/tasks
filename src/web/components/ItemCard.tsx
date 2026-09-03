@@ -8,6 +8,8 @@ import { Link } from "../router";
 interface Props {
   item: Item;
   actions?: ReactNode;
+  /** Marks the row whose detail is open beside it in the two-pane layout. */
+  selected?: boolean;
 }
 
 /**
@@ -16,14 +18,18 @@ interface Props {
  * glance: mine carries an accent stripe, "Anyone" is amber with a dashed
  * border, and someone else's shows their name. A finished item shows how it
  * ended and when, instead of its age and the rule it no longer has to follow.
+ * Due dates ride along quietly until they are close or past.
  */
-export function ItemCard({ item, actions }: Props) {
+export function ItemCard({ item, actions, selected }: Props) {
   const { me, personName } = useApp();
   const owner = item.assignee === ANYONE ? "anyone" : item.assignee === me.email ? "me" : "other";
   const finished = item.state === "done" || item.state === "dropped";
   const due = item.due_at && !finished ? dueLabel(item.due_at) : null;
   return (
-    <li className={`item-card assignee-${owner}`}>
+    <li
+      className={`item-card assignee-${owner}${selected ? " selected" : ""}`}
+      aria-current={selected ? "true" : undefined}
+    >
       <div className="item-card-main">
         <Link to={`/items/${item.id}`} className="item-title">
           {item.title}
@@ -55,6 +61,9 @@ export function ItemCard({ item, actions }: Props) {
           <p className="look-rule">15 minutes, then write down what you found.</p>
         )}
         {finished && item.found && <p className="item-found">Found: {item.found}</p>}
+        {item.state === "dropped" && item.drop_reason && (
+          <p className="item-found">Dropped because: {item.drop_reason}</p>
+        )}
       </div>
       {actions && <div className="item-card-actions">{actions}</div>}
     </li>
