@@ -31,13 +31,25 @@ type Filter = "default" | "mine" | "anyone" | string;
 
 const SORT_PREF = "backlog_sort";
 
+/**
+ * The chosen chip outlives the screen. Opening an item unmounts this one, and
+ * on wide screens remounts it beside the detail, so without this you come
+ * back to a filter you did not clear. Deliberately not a pref like the sort:
+ * a fresh session should still open on the base view (spec §10.2).
+ */
+let lastFilter: Filter = "default";
+
 export function Backlog() {
   const { me, users, refreshMe, setPref, reportError } = useApp();
   const { route } = useRouter();
   const { data, refetch } = usePolling(() => getItems({ view: "backlog" }), []);
   const allItems = useMemo(() => data?.items ?? [], [data]);
 
-  const [filter, setFilter] = useState<Filter>("default");
+  const [filter, setFilterState] = useState<Filter>(lastFilter);
+  const setFilter = (next: Filter) => {
+    lastFilter = next;
+    setFilterState(next);
+  };
   const sort: BacklogSort = isBacklogSort(me.prefs[SORT_PREF])
     ? me.prefs[SORT_PREF]
     : DEFAULT_BACKLOG_SORT;

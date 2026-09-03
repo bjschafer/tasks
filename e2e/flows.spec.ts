@@ -96,6 +96,29 @@ test("the backlog filter chips can always get back to the default view", async (
   await expect(page.locator(".item-card", { hasText: mine })).toBeVisible();
 });
 
+test("the backlog filter survives opening an item and coming back", async ({ page, request }) => {
+  const stamp = Date.now();
+  const mine = `Filter mine ${stamp}`;
+  const anyone = `Filter anyone ${stamp}`;
+  await api(request, "/items", { method: "POST", data: { title: mine, source: "web" } });
+  await api(request, "/items", {
+    method: "POST",
+    data: { title: anyone, assignee: "anyone", source: "web" },
+  });
+
+  await page.goto("/backlog");
+  const mineChip = page.getByRole("button", { name: "Mine", exact: true });
+  await mineChip.click();
+  await expect(page.locator(".item-card", { hasText: anyone })).toHaveCount(0);
+
+  await page.locator(".item-card", { hasText: mine }).getByRole("link", { name: mine }).click();
+  await expect(page.getByRole("heading", { name: mine, level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+
+  await expect(mineChip).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".item-card", { hasText: anyone })).toHaveCount(0);
+});
+
 test("a picker closes on a tap outside it", async ({ page, request }) => {
   const title = `Hand over ${Date.now()}`;
   await api(request, "/items", { method: "POST", data: { title, source: "web" } });
@@ -185,6 +208,9 @@ test.describe("wide screens", () => {
     await api(request, "/items", { method: "POST", data: { title, size: "15m", source: "web" } });
 
     await page.goto("/backlog");
+    // The pane remounts the list beside the item, so its filter has to survive.
+    const mineChip = page.getByRole("button", { name: "Mine", exact: true });
+    await mineChip.click();
     const card = page.locator(".item-card", { hasText: title });
     await expect(card).toBeVisible();
     await card.getByRole("link", { name: title }).click();
@@ -192,6 +218,7 @@ test.describe("wide screens", () => {
     await expect(page.getByRole("heading", { name: "Backlog", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
     await expect(page.locator(".item-card.selected")).toContainText(title);
+    await expect(mineChip).toHaveAttribute("aria-pressed", "true");
   });
 
   test("clicking the list closes the item, unless it has unsaved edits", async ({
