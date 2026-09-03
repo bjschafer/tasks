@@ -10,3 +10,10 @@ DEV_ACTOR=braxton@cmdcentral.xyz
 # FASTMAIL_USER=you@fastmail.com
 # FASTMAIL_APP_PASSWORD=
 # FASTMAIL_CALENDAR_URL=https://caldav.fastmail.com/dav/calendars/user/you@fastmail.com/<calendar-id>/
+
+# Web push (spec §14.6). Generate with `bun run vapid:keys`. Leave all three
+# unset locally and push is simply off: the inbox still works, /push/key
+# returns null, and no push is ever sent.
+# VAPID_PUBLIC_KEY=
+# VAPID_PRIVATE_KEY=
+# VAPID_SUBJECT=mailto:you@example.com

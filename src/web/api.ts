@@ -19,12 +19,18 @@ import type {
   ItemsResponse,
   ItemsView,
   Me,
+  NotificationsResponse,
   PatchItemBody,
   PatchMeBody,
   PromoteBody,
   PromoteResponse,
+  PushKeyResponse,
+  PushSubscribeBody,
+  PushUnsubscribeBody,
   ReassignBody,
   ReviewNextResponse,
+  SeenBody,
+  SeenResponse,
   SplitBody,
   SplitResponse,
   StatsResponse,
@@ -193,4 +199,34 @@ export function getEvents(params: {
 
 export function getStats(days = 30): Promise<StatsResponse> {
   return request<StatsResponse>(`/stats?days=${days}`);
+}
+
+export function getNotifications(limit?: number): Promise<NotificationsResponse> {
+  const qs = limit ? `?limit=${limit}` : "";
+  return request<NotificationsResponse>(`/notifications${qs}`);
+}
+
+export function markNotificationsSeen(body: SeenBody = {}): Promise<SeenResponse> {
+  return request<SeenResponse>("/notifications/seen", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function getPushKey(): Promise<PushKeyResponse> {
+  return request<PushKeyResponse>("/push/key");
+}
+
+export function subscribePush(body: PushSubscribeBody): Promise<void> {
+  return request<void>("/push/subscriptions", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function unsubscribePush(body: PushUnsubscribeBody): Promise<void> {
+  return request<void>("/push/subscriptions", {
+    method: "DELETE",
+    body: JSON.stringify(body),
+  });
 }

@@ -10,6 +10,10 @@ interface Env {
   FASTMAIL_APP_PASSWORD?: string;
   FASTMAIL_CALENDAR_URL?: string;
   DEV_ACTOR?: string;
+  // Web push (spec §14.6). All three unset means push is off.
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
 }
 
 declare namespace Cloudflare {
@@ -18,5 +22,8 @@ declare namespace Cloudflare {
     FASTMAIL_APP_PASSWORD?: string;
     FASTMAIL_CALENDAR_URL?: string;
     DEV_ACTOR?: string;
+    VAPID_PUBLIC_KEY?: string;
+    VAPID_PRIVATE_KEY?: string;
+    VAPID_SUBJECT?: string;
   }
 }

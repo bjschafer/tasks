@@ -217,6 +217,68 @@ export interface StatsResponse extends StatsBucket {
   per_user: Record<string, StatsBucket>;
 }
 
+// ---- notifications (spec §14) ---------------------------------------------
+// Derived from item_events, never stored. The only persisted state is the
+// reader's high-water mark, `prefs.notifications_seen_at`.
+
+/** Why an event concerns you (spec §14.1). */
+export type NotificationReason = "assigned" | "finished";
+
+/** Enough of the item to render a row without a second request. */
+export type NotificationItem = Pick<Item, "id" | "title" | "state" | "is_look">;
+
+export interface Notification {
+  /** The event that caused it; its `id` is also the notification's identity. */
+  event: ItemEvent;
+  item: NotificationItem;
+  reason: NotificationReason;
+  /** False once the event is at or before the reader's `seen_at`. */
+  unread: boolean;
+}
+
+export interface NotificationsResponse {
+  notifications: Notification[];
+  /** Every unread event in the window, not just this page. */
+  unread: number;
+  seen_at: string | null;
+}
+
+export interface SeenBody {
+  /** ISO 8601; defaults to now. The stored mark never moves backwards. */
+  at?: string;
+}
+export interface SeenResponse {
+  seen_at: string;
+}
+
+/** The prefs key holding the read high-water mark. */
+export const SEEN_AT_PREF = "notifications_seen_at";
+
+// ---- web push (spec §14.4) ------------------------------------------------
+
+export interface PushKeyResponse {
+  /** VAPID public key, base64url, for PushManager.subscribe(). Null when push is off. */
+  key: string | null;
+}
+
+export interface PushSubscribeBody {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+export interface PushUnsubscribeBody {
+  endpoint: string;
+}
+
+/** What the service worker receives in an encrypted push payload. */
+export interface PushPayload {
+  title: string;
+  body: string;
+  /** In-app path to open on click, e.g. /items/<id>. */
+  url: string;
+  /** The item id, so a later push about the same item replaces this one. */
+  tag: string;
+}
+
 export type ErrorCode =
   | "needs_claim"
   | "needs_size"

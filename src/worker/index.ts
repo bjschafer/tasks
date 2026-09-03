@@ -5,6 +5,8 @@ import type { AuthVars } from "./db";
 import { listEvents } from "./events";
 import { ApiError } from "./errors";
 import { createItem, getItem, listItems, patchItem } from "./items";
+import { listNotifications, markNotificationsSeen } from "./notifications";
+import { getPushKey, subscribe, unsubscribe } from "./push";
 import { reviewNext } from "./review";
 import { getStats } from "./stats";
 import {
@@ -50,6 +52,12 @@ api.post("/items/:id/split", split);
 api.get("/review/next", reviewNext);
 api.get("/events", listEvents);
 api.get("/stats", getStats);
+
+api.get("/notifications", listNotifications);
+api.post("/notifications/seen", markNotificationsSeen);
+api.get("/push/key", getPushKey);
+api.post("/push/subscriptions", subscribe);
+api.delete("/push/subscriptions", unsubscribe);
 
 api.post("/ai/draft-items", draftItems);
 

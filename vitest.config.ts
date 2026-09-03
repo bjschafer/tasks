@@ -36,6 +36,13 @@ export default defineConfig({
                 // sets DEV_ACTOR for `bun run dev`); override it here so
                 // tests always exercise the real Access JWT auth path.
                 DEV_ACTOR: "",
+                // Throwaway P-256 keypair (spec §14.6), generated once with
+                // `bun run vapid:keys` and hardcoded so push is on in tests.
+                // Not used for anything but this test suite.
+                VAPID_PUBLIC_KEY:
+                  "BCOFHQihoqmA7uH9p__oLRaFLRqPWsMs-dgDdx6NmgBGlQ2ULSLr7NDFz5scVPfbuXiNtlCO3CtrC8w7U6ftpMA",
+                VAPID_PRIVATE_KEY: "YPh5Yd0YFiFcsGfl6PbQnasiJpvmGOEhd4s50_BQ49g",
+                VAPID_SUBJECT: "mailto:test@tasks.test",
               },
             },
           }),

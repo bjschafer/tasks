@@ -21,7 +21,8 @@
     "drive": "bun scripts/drive.ts",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply tasks --local",
-    "db:migrate:remote": "wrangler d1 migrations apply tasks --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply tasks --remote",
+    "vapid:keys": "bun scripts/vapid-keys.ts"
   },
   "dependencies": {
     "hono": "^4.13.5",

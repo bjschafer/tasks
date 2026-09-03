@@ -25,6 +25,8 @@ import {
 } from "./db";
 import { ApiError, badRequest, invalidTransition, notFound } from "./errors";
 import { newId } from "./ids";
+import { notifyTargets } from "./notifications";
+import { sendPushTo } from "./push";
 
 async function reload(env: Env, id: string): Promise<Item> {
   const row = await env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<ItemRow>();
@@ -165,6 +167,20 @@ export async function reassign(c: AppContext): Promise<Response> {
     }),
   );
   await env.DB.batch(statements);
+
+  // Phase 2 push (spec §14.3): assignment only, best-effort, after the batch.
+  const target = notifyTargets(
+    { type: "reassigned", actor: user.email, payload: { from: row.assignee, to } },
+    row.created_by,
+  );
+  if (target) {
+    sendPushTo(env, c.executionCtx, target, {
+      title: user.name,
+      body: row.title,
+      url: `/items/${id}`,
+      tag: id,
+    });
+  }
 
   return c.json(await reload(env, id));
 }

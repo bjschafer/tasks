@@ -142,7 +142,7 @@ Written on every transition. `payload` fields listed per type.
 
 | type                                    | payload                                         |
 | --------------------------------------- | ----------------------------------------------- |
-| `created`                               | `{source: 'web'                                 | 'shortcut' | 'share' | 'spawn' | 'split', due_at?}` |
+| `created`                               | `{source: 'web'                                 | 'shortcut' | 'share' | 'spawn' | 'split', due_at?, assignee?}` |
 | `edited`                                | `{changed: [field,...]}`                        |
 | `claimed`                               | `{from: 'anyone'}`                              |
 | `reassigned`                            | `{from, to}`                                    |
@@ -153,6 +153,8 @@ Written on every transition. `payload` fields listed per type.
 | `dropped`                               | `{reason?, into?: item_id[]}`                   |
 | `calendar_written` / `calendar_deleted` | `{uid}`                                         |
 | `calendar_error`                        | `{message}`                                     |
+
+`created.assignee` is written only when the item was captured for someone other than the actor. It records who the item was _for at the time_, which is what §14 reads; the `items.assignee` column has since moved on.
 
 ## 7. API
 
@@ -289,7 +291,7 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - Durable Objects / WebSocket live updates.
 - Reading calendar events back into the app.
 - Recurring items.
-- Push notifications.
+- Push notifications. **Superseded by §14**, which specifies the inbox and web push. Only §14's phase 3 (scheduled per-item reminders and the review digest) is still deferred.
 - Per-person Pages projects (fork only when layouts actually diverge).
 - Anything that adds a field to `items` not listed in §4. Add it to `prefs` or `payload` first and promote it to a column after a month of use.
 
@@ -302,3 +304,147 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - Setting `due_at` on an item creates a VEVENT visible on Jackie's phone within one sync; clearing it deletes the event.
 - Housemate login via one-time PIN sees only `scope='all'` items and cannot see `/stats` per-user breakdown for others.
 - `/stats` returns non-null numbers after ten transitions.
+
+## 14. Notifications
+
+Three things wear this word and they need different machinery, so they are
+specified and built separately.
+
+1. **Someone did a thing to your item.** Already fully described by
+   `item_events`: an event whose `actor` is not the person it concerns. No new
+   state. Phase 1 (the inbox) and phase 2 (push) below.
+2. **Per-item reminder.** A user-set time on one item, distinct from `due_at`,
+   which writes to the calendar (§8). Needs stored per-item state and a clock.
+   Phase 3, deferred.
+3. **Recurring nudge.** A daily review digest. Needs a clock and a per-user
+   hour. Phase 3, deferred.
+
+For a dated item the calendar already nags: a `VALARM` on the existing VEVENT
+costs nothing. The gap phase 3 fills is undated items.
+
+### 14.1 The read model is derived, not stored
+
+There is no `notifications` table. "What concerns me" is a query over
+`item_events`, the way `/review/next` is a query over `items`. The only stored
+state is a per-user high-water mark, `prefs.notifications_seen_at`.
+
+This keeps the rule for what is notification-worthy in the Worker, so the
+inbox, the unread badge, and the push payload are all the same computation and
+a second frontend inherits it (§10).
+
+An event concerns a user when `actor != user` and one of:
+
+| event                   | condition                      | reason     |
+| ----------------------- | ------------------------------ | ---------- |
+| `reassigned`            | `payload.to = user`            | `assigned` |
+| `created`               | `payload.assignee = user`      | `assigned` |
+| `completed` / `dropped` | the item's `created_by = user` | `finished` |
+
+`created` matches on the payload, not on `items.assignee`, so an item captured
+for `anyone` and reassigned to you later does not retroactively become a
+notification about its creation (§6).
+
+Items assigned to `anyone` notify nobody: nothing was assigned to a person.
+Guests see only `scope = 'all'`, as everywhere else (R10). The window is the
+last 30 days, matching `view=done`.
+
+### 14.2 Endpoints
+
+```text
+GET   /notifications?limit=50            (limit 1..100, default 50)
+      → {notifications: [{event, item, reason, unread}], unread, seen_at}
+      unread counts every unread event in the window, not just this page.
+
+POST  /notifications/seen  {at?}         at defaults to now; never moves
+                                         backwards
+      → {seen_at}
+
+GET   /push/key
+      → {key}                            VAPID public key, base64url; null
+                                         when push is not configured
+
+POST  /push/subscriptions  {endpoint, keys: {p256dh, auth}}
+      → 201                              idempotent on endpoint
+
+DELETE /push/subscriptions {endpoint}
+      → 204
+```
+
+### 14.3 Delivery
+
+Push is best-effort and asynchronous, which is the deliberate opposite of the
+calendar rule (§8). A failed CalDAV write loses data the user relies on outside
+the app, so it is synchronous and surfaced. A dropped push loses nothing,
+because the derived inbox shows it on next open. So:
+
+- Send after the D1 batch, inside `ctx.waitUntil`. Never before, never
+  synchronously.
+- A push failure must never fail the transition and never appear in the
+  response.
+- A `404` or `410` from the push service means the subscription is dead;
+  delete the row.
+- With no VAPID secrets configured, push is silently off and the inbox still
+  works. Dev and tests run this way by default.
+
+Phase 2 pushes for the `assigned` reason only: `reassigned` to someone else,
+and `created` for someone else. Everything else is inbox-only until the volume
+argues otherwise.
+
+### 14.4 Subscriptions
+
+```sql
+CREATE TABLE push_subscriptions (
+  endpoint   TEXT PRIMARY KEY,
+  email      TEXT NOT NULL REFERENCES users(email),
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  user_agent TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX push_subscriptions_email ON push_subscriptions(email);
+```
+
+This is the first state that lives outside `items` and `item_events`. It is
+device state, not process state, which is why it does not belong in either.
+
+Payloads are encrypted per RFC 8291 (`aes128gcm`) and requests authorised with
+a VAPID JWT (RFC 8292), both signed with WebCrypto. The payload carries
+`{title, body, url, tag}`; `tag` is the item id so a second push about the same
+item replaces the first rather than stacking.
+
+### 14.5 Frontend
+
+A sixth screen, **Inbox**, and an unread badge on its nav tab. Each row is one
+event, in plain language, linking to the item. Opening the screen posts
+`/notifications/seen`.
+
+The push permission control lives on the Inbox screen, per device, and is only
+offered where `PushManager` exists. On iOS that means the PWA must be installed
+to the home screen; Safari exposes no push API in a browser tab, so the control
+is simply absent there and the inbox is the whole feature.
+
+The service worker (`public/sw.js`) gains `push` and `notificationclick`. A
+click focuses an already-open client if there is one rather than opening a
+second window.
+
+### 14.6 Configuration
+
+Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (base64url, P-256),
+`VAPID_SUBJECT` (a `mailto:` URL). Generate with `bun run vapid:keys`. All
+three unset is a valid configuration and means push is off.
+
+### 14.7 Acceptance checks
+
+- Jackie reassigns an item to Braxton: it appears in Braxton's inbox as
+  `assigned` and not in Jackie's.
+- Braxton reassigns an item to himself: nobody's inbox shows it.
+- Reassigning to `anyone` notifies nobody.
+- Completing an item notifies whoever created it, unless they completed it.
+- An item created for `anyone` and later reassigned to Braxton shows one
+  notification, the reassignment, not its creation.
+- The housemate's inbox contains no `scope='household'` item.
+- `POST /notifications/seen` twice with the older timestamp second leaves
+  `seen_at` at the newer one.
+- With no VAPID secrets set, a reassignment still succeeds and `/push/key`
+  returns null.
+- A push to an endpoint that answers `410` deletes the subscription row.

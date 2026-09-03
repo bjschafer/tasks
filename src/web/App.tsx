@@ -9,8 +9,8 @@ import {
 } from "react";
 import { ANYONE } from "../shared/api";
 import type { Me, UserSummary } from "../shared/api";
-import { ApiRequestError, getMe, getUsers, patchMe } from "./api";
-import { useMediaQuery } from "./hooks";
+import { ApiRequestError, getMe, getNotifications, getUsers, patchMe } from "./api";
+import { useMediaQuery, usePolling } from "./hooks";
 import { Nav } from "./components/Nav";
 import { ToastProvider, useToast } from "./components/Toast";
 import { describeError } from "./format";
@@ -19,6 +19,7 @@ import { listPath, RouterProvider, useRouter } from "./router";
 import { Backlog } from "./screens/Backlog";
 import { Done } from "./screens/Done";
 import { Help } from "./screens/Help";
+import { Inbox } from "./screens/Inbox";
 import { ItemDetail } from "./screens/ItemDetail";
 import { Now } from "./screens/Now";
 import { QuickAdd } from "./screens/QuickAdd";
@@ -38,6 +39,10 @@ interface AppContextValue {
    */
   setPref: (key: string, value: unknown) => void;
   reportError: (err: unknown) => void;
+  /** Unread notification count, polled every 30s and on focus (spec §10). */
+  unread: number;
+  /** Zeroes the badge immediately after the Inbox screen posts /notifications/seen. */
+  zeroUnread: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -55,6 +60,7 @@ const TITLES: Record<Route["name"], string> = {
   done: "Done",
   item: "Item",
   add: "Quick add",
+  inbox: "Inbox",
   help: "How this works",
   "not-found": "Not found",
 };
@@ -158,6 +164,8 @@ function Screens() {
       return <Done />;
     case "add":
       return <QuickAdd />;
+    case "inbox":
+      return <Inbox />;
     case "help":
       return <Help />;
     default:
@@ -192,6 +200,21 @@ function Shell() {
   useEffect(() => {
     loadMe();
   }, [loadMe]);
+
+  // Polled once here rather than per-screen, so the nav badge stays live no
+  // matter which screen is on top (spec §14.5). `unread` is a copy of the
+  // poll's count rather than the poll data itself, so the Inbox screen can
+  // zero it locally the moment it posts /notifications/seen instead of
+  // waiting up to 30s for the next poll to confirm it.
+  const { data: notifData } = usePolling(
+    () => (me ? getNotifications(1) : Promise.resolve(null)),
+    [me?.email],
+  );
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    if (notifData) setUnread(notifData.unread);
+  }, [notifData]);
+  const zeroUnread = useCallback(() => setUnread(0), []);
 
   const reportError = useCallback(
     (err: unknown) => {
@@ -232,8 +255,11 @@ function Shell() {
   );
 
   const appContextValue = useMemo<AppContextValue | null>(
-    () => (me ? { me, users, personName, refreshMe: loadMe, setPref, reportError } : null),
-    [me, users, personName, loadMe, setPref, reportError],
+    () =>
+      me
+        ? { me, users, personName, refreshMe: loadMe, setPref, reportError, unread, zeroUnread }
+        : null,
+    [me, users, personName, loadMe, setPref, reportError, unread, zeroUnread],
   );
 
   if (unauthorized) {

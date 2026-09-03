@@ -1,4 +1,5 @@
 import {
+  ANYONE,
   SIZES,
   type CreateItemBody,
   type CreateSource,
@@ -19,6 +20,8 @@ import {
 } from "./db";
 import { ApiError, badRequest, notFound } from "./errors";
 import { newId } from "./ids";
+import { notifyTargets } from "./notifications";
+import { sendPushTo } from "./push";
 
 const SCOPES: readonly Scope[] = ["household", "all"];
 const CREATE_SOURCES: readonly CreateSource[] = ["web", "shortcut", "share"];
@@ -110,6 +113,14 @@ export async function createItem(c: AppContext): Promise<Response> {
   const id = newId();
   const now = new Date().toISOString();
 
+  // Recorded only when the item was captured for someone other than the
+  // actor (spec §6): this is what makes a notification a pure function of
+  // the event stream, so a later reassignment off of 'anyone' doesn't
+  // retroactively look like the creation was for that person.
+  const createdPayload: Record<string, unknown> = { source };
+  if (dueAt) createdPayload.due_at = dueAt;
+  if (assignee !== user.email && assignee !== ANYONE) createdPayload.assignee = assignee;
+
   const statements = [
     env.DB.prepare(
       `INSERT INTO items
@@ -134,7 +145,7 @@ export async function createItem(c: AppContext): Promise<Response> {
       type: "created",
       actor: user.email,
       at: now,
-      payload: dueAt ? { source, due_at: dueAt } : { source },
+      payload: createdPayload,
     }),
   ];
   if (idemKey) {
@@ -149,6 +160,20 @@ export async function createItem(c: AppContext): Promise<Response> {
   const row = await env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<ItemRow>();
   if (!row) throw new ApiError(500, "internal", "item vanished after insert");
   let item = mapItem(row);
+
+  // Phase 2 push (spec §14.3): assignment only, best-effort, after the batch.
+  const target = notifyTargets(
+    { type: "created", actor: user.email, payload: createdPayload },
+    user.email,
+  );
+  if (target) {
+    sendPushTo(env, c.executionCtx, target, {
+      title: user.name,
+      body: item.title,
+      url: `/items/${item.id}`,
+      tag: item.id,
+    });
+  }
 
   if (dueAt) {
     item = await syncCalendar(env, item, user.email, "put");
