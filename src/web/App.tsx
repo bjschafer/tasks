@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ANYONE } from "../shared/api";
 import type { Me, UserSummary } from "../shared/api";
-import { ApiRequestError, getMe, getUsers } from "./api";
+import { ApiRequestError, getMe, getUsers, patchMe } from "./api";
 import { useMediaQuery } from "./hooks";
 import { Nav } from "./components/Nav";
 import { ToastProvider, useToast } from "./components/Toast";
@@ -23,6 +23,12 @@ interface AppContextValue {
   /** Display name for an assignee email, or "Anyone". Falls back to the email. */
   personName: (email: string) => string;
   refreshMe: () => void;
+  /**
+   * Writes one key of the user's prefs (spec §10: prefs drive layout). The
+   * new value shows immediately; the PATCH follows and only surfaces if it
+   * fails, since a layout choice is not worth blocking a screen on.
+   */
+  setPref: (key: string, value: unknown) => void;
   reportError: (err: unknown) => void;
 }
 
@@ -143,6 +149,16 @@ function Shell() {
     [toast],
   );
 
+  const setPref = useCallback(
+    (key: string, value: unknown) => {
+      if (!me) return;
+      const prefs = { ...me.prefs, [key]: value };
+      setMe({ ...me, prefs });
+      patchMe({ prefs }).catch(reportError);
+    },
+    [me, reportError],
+  );
+
   const personName = useCallback(
     (email: string) => {
       if (email === ANYONE) return "Anyone";
@@ -152,8 +168,8 @@ function Shell() {
   );
 
   const appContextValue = useMemo<AppContextValue | null>(
-    () => (me ? { me, users, personName, refreshMe: loadMe, reportError } : null),
-    [me, users, personName, loadMe, reportError],
+    () => (me ? { me, users, personName, refreshMe: loadMe, setPref, reportError } : null),
+    [me, users, personName, loadMe, setPref, reportError],
   );
 
   if (unauthorized) {

@@ -20,6 +20,8 @@ import { SizePicker } from "../components/SizePicker";
 import { SwapDialog } from "../components/SwapDialog";
 import { usePolling, usePromoteFlow } from "../hooks";
 import { useRouter } from "../router";
+import type { BacklogSort } from "../sort";
+import { BACKLOG_SORTS, DEFAULT_BACKLOG_SORT, isBacklogSort, sortBacklog } from "../sort";
 
 /**
  * "default" = mine + anyone, the base backlog view (spec §10.2), shown
@@ -27,13 +29,18 @@ import { useRouter } from "../router";
  */
 type Filter = "default" | "mine" | "anyone" | string;
 
+const SORT_PREF = "backlog_sort";
+
 export function Backlog() {
-  const { me, users, refreshMe, reportError } = useApp();
+  const { me, users, refreshMe, setPref, reportError } = useApp();
   const { route } = useRouter();
   const { data, refetch } = usePolling(() => getItems({ view: "backlog" }), []);
   const allItems = useMemo(() => data?.items ?? [], [data]);
 
   const [filter, setFilter] = useState<Filter>("default");
+  const sort: BacklogSort = isBacklogSort(me.prefs[SORT_PREF])
+    ? me.prefs[SORT_PREF]
+    : DEFAULT_BACKLOG_SORT;
   const [reassignTarget, setReassignTarget] = useState<Item | null>(null);
   const [dropTarget, setDropTarget] = useState<Item | null>(null);
   const [addTitle, setAddTitle] = useState("");
@@ -53,8 +60,8 @@ export function Backlog() {
     else if (filter === "mine") items = allItems.filter((i) => i.assignee === me.email);
     else if (filter === ANYONE) items = allItems.filter((i) => i.assignee === ANYONE);
     else items = allItems.filter((i) => i.assignee === filter);
-    return [...items].sort((a, b) => a.created_at.localeCompare(b.created_at));
-  }, [allItems, filter, me.email]);
+    return sortBacklog(items, sort);
+  }, [allItems, filter, me.email, sort]);
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -120,6 +127,18 @@ export function Backlog() {
     <div className="screen">
       <header className="screen-header">
         <h1>Backlog</h1>
+        <select
+          className="sort-select"
+          aria-label="Sort the backlog"
+          value={sort}
+          onChange={(e) => setPref(SORT_PREF, e.target.value)}
+        >
+          {BACKLOG_SORTS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
       </header>
       <form className="add-form" onSubmit={handleAdd}>
         <input

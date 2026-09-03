@@ -269,7 +269,7 @@ Capture stays dumb on purpose: no sizing, no splitting, no AI at the point of ca
 One Pages project, one PWA, three screens. Per-user prefs from `/me` drive layout.
 
 1. **Now** — the actor's Now items (cap shown as `n/5`). Looks are visually distinct and show the 15-minute rule inline. Actions: complete, demote (reason picker), open.
-2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's. Actions: promote (size picker if unsized; swap dialog on `now_full`), mark-look, claim, reassign, drop.
+2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's. A sort control offers oldest first (the default), newest first, due soonest, and quickest first; undated and unsized items sort last, and age is always the tiebreak. The choice is stored as `prefs.backlog_sort` so it follows the person between devices. Ordering is a display choice the screen makes over the whole view the API returned, not a rule the API enforces. Actions: promote (size picker if unsized; swap dialog on `now_full`), mark-look, claim, reassign, drop.
 3. **Review** — calls `/review/next` in a loop. One item on screen. Five buttons: keep / promote / look / split / drop. Shows count remaining.
 
 Complete-a-look flow: required `found` field, then optional follow-ups (title + size + note each), either typed by hand or drafted by the model from `found` via `POST /ai/draft-items` and edited before submit.

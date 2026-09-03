@@ -147,6 +147,36 @@ test("the item page can move an item without going back to a list", async ({ pag
   await expect(page.getByRole("button", { name: "Complete" })).toBeVisible();
 });
 
+test("the backlog sort reorders the list and survives a reload", async ({ page, request }) => {
+  const stamp = Date.now();
+  const older = `Sort older ${stamp}`;
+  const newer = `Sort newer ${stamp}`;
+  await api(request, "/items", { method: "POST", data: { title: older, source: "web" } });
+  await api(request, "/items", { method: "POST", data: { title: newer, source: "web" } });
+
+  const sort = page.getByLabel("Sort the backlog");
+  const titles = page.locator(".item-card .item-title");
+  const order = async () => {
+    const all = await titles.allInnerTexts();
+    return all.filter((t) => t === older || t === newer);
+  };
+
+  await page.goto("/backlog");
+  await expect(titles.filter({ hasText: newer })).toBeVisible();
+  expect(await order()).toEqual([older, newer]);
+
+  await sort.selectOption("newest");
+  await expect.poll(order).toEqual([newer, older]);
+
+  // The choice is a pref on the user, not screen state.
+  await page.reload();
+  await expect(sort).toHaveValue("newest");
+  await expect.poll(order).toEqual([newer, older]);
+
+  await sort.selectOption("oldest");
+  await expect.poll(order).toEqual([older, newer]);
+});
+
 test.describe("wide screens", () => {
   test.use({ viewport: { width: 1440, height: 950 } });
 

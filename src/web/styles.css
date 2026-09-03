@@ -117,6 +117,16 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
+/* Sits opposite the screen title, where Now keeps its cap badge. Quiet by
+   default: it is a view preference, not an action. */
+.sort-select {
+  font-size: 0.875em;
+  padding: 6px 10px;
+  min-height: var(--tap-min);
+  background: var(--surface);
+  max-width: 45%;
+}
+
 .screen-caption {
   margin: -8px 0 16px;
   color: var(--text-dim);
