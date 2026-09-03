@@ -931,15 +931,22 @@ dialog.picker-dialog::backdrop {
   gap: 8px;
   max-width: var(--wide-column);
   margin: 0 auto;
-  align-items: start;
 }
 
 /* Each pane scrolls on its own, so reading a long item does not scroll the
-   list you are picking from out of sight. */
+   list you are picking from out of sight. They take the height rather than
+   growing into it: a short list still fills its column, so the empty space
+   under it belongs to the pane and can be clicked to close the item. */
 .two-pane-list,
 .two-pane-detail {
-  max-height: calc(100vh - var(--nav-height));
+  height: calc(100vh - var(--nav-height));
   overflow-y: auto;
+}
+
+/* The panes already fill the viewport; the tab bar's clearance would only
+   add a second scrollbar behind them. */
+.app-main:has(.two-pane) {
+  padding-bottom: 0;
 }
 
 .two-pane .screen {

@@ -27,6 +27,12 @@ interface Props {
    * edits. Only the form knows that, so it reports it upward.
    */
   onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * Given by the two-pane layout, where a saved item has no reason to stay
+   * open beside the list. On its own screen there is nothing to close, so
+   * the save just reloads.
+   */
+  onSaved?: () => void;
 }
 
 const STATE_LABELS: Record<ItemState, string> = {
@@ -47,7 +53,7 @@ function splitDueAt(dueAt: string | null): { date: string; time: string; hasTime
   return { date, time, hasTime: true };
 }
 
-export function ItemDetail({ id, onDirtyChange }: Props) {
+export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
   const { me, personName, refreshMe, reportError } = useApp();
   const { navigate, back } = useRouter();
   const [detail, setDetail] = useState<ItemDetailResponse | null>(null);
@@ -120,7 +126,8 @@ export function ItemDetail({ id, onDirtyChange }: Props) {
         due_at,
         scope: shared ? "all" : "household",
       });
-      load();
+      if (onSaved) onSaved();
+      else load();
     } catch (err) {
       reportError(err);
     } finally {

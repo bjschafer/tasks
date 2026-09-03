@@ -90,6 +90,13 @@ function Screens() {
     navigate(listPath(listRoute), { replace: true });
   }, [detailDirty, listRoute, navigate, toast]);
 
+  // Saving is the other way out: the edits are safe, so the item closes back
+  // onto its list without the dirty check that guards a click or Escape.
+  const savedDetail = useCallback(() => {
+    setDetailDirty(false);
+    navigate(listPath(listRoute), { replace: true });
+  }, [listRoute, navigate]);
+
   // Listeners rather than JSX handlers: the pane is a region you click past,
   // not a control, and Escape has to work wherever the focus happens to be.
   const listPane = useRef<HTMLDivElement>(null);
@@ -124,7 +131,12 @@ function Screens() {
           {listScreen(listRoute)}
         </div>
         <div className="two-pane-detail">
-          <ItemDetail id={route.id} key={route.id} onDirtyChange={setDetailDirty} />
+          <ItemDetail
+            id={route.id}
+            key={route.id}
+            onDirtyChange={setDetailDirty}
+            onSaved={savedDetail}
+          />
         </div>
       </div>
     );

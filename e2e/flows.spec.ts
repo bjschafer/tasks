@@ -1,6 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { Item, ItemsResponse } from "../src/shared/api";
+import type { Item, ItemDetailResponse, ItemsResponse } from "../src/shared/api";
 
 /**
  * Flows the Worker tests cannot see, because they live in the frontend's
@@ -242,5 +242,51 @@ test.describe("wide screens", () => {
     await page.getByLabel("Note").fill("");
     await page.locator(".two-pane-list").click({ position: { x: 6, y: 400 } });
     await expect(page).toHaveURL("/backlog");
+  });
+
+  test("the list pane is clickable below a short list", async ({ page, request }) => {
+    await clearNow(request);
+    const title = `Short list ${Date.now()}`;
+    const item = await api<Item>(request, "/items", {
+      method: "POST",
+      data: { title, size: "15m", source: "web" },
+    });
+    await api(request, `/items/${item.id}/promote`, { method: "POST" });
+
+    // Now holds a handful of items at most, so its pane stops well short of
+    // the column: the empty space below it used to click on nothing.
+    await page.goto("/");
+    const card = page.locator(".item-card", { hasText: title });
+    await expect(card).toBeVisible();
+    await card.getByRole("link", { name: title }).click();
+
+    await expect(page.getByRole("heading", { name: "Now", level: 1 })).toBeVisible();
+
+    // Past the end of the rows, which is where someone reaches to put the
+    // item away: the pane has to reach down there even when the list does not.
+    const pane = await page.locator(".two-pane-list").boundingBox();
+    const lastCard = await page.locator(".two-pane-list .item-card").last().boundingBox();
+    if (!pane || !lastCard) throw new Error("the list pane is not on screen");
+    const y = lastCard.y + lastCard.height + 40;
+    expect(y).toBeLessThan(pane.y + pane.height);
+    await page.mouse.click(pane.x + pane.width / 2, y);
+
+    await expect(page).toHaveURL("/");
+  });
+
+  test("saving closes the item back onto its list", async ({ page, request }) => {
+    const title = `Save closes ${Date.now()}`;
+    const item = await api<Item>(request, "/items", {
+      method: "POST",
+      data: { title, source: "web" },
+    });
+
+    await page.goto(`/items/${item.id}`);
+    await page.getByLabel("Note").fill("saved from the pane");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect(page).toHaveURL("/backlog");
+    const saved = await api<ItemDetailResponse>(request, `/items/${item.id}`);
+    expect(saved.note).toBe("saved from the pane");
   });
 });
