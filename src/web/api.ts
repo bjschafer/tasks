@@ -72,8 +72,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiRequestError(res.status, body);
   }
 
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  // 201 and 204 both come back without a body (spec 14.5); res.json() would throw.
+  const text = await res.text();
+  if (!text) return undefined as T;
+  return JSON.parse(text) as T;
 }
 
 export function getMe(): Promise<Me> {
