@@ -50,5 +50,5 @@ e2e/                playwright specs (*.spec.ts) driving the real UI on :5173
 - TypeScript strict. `bun run typecheck`, `lint`, and `fmt:check` must stay green.
 - Comments explain the unexpected and are brief. No pointers to planning docs or session notes in code.
 - No em or en dashes in user-facing copy.
-- Personal project: commit directly to `main`, commit working changes once they typecheck. No `Co-Authored-By` trailers.
+- Personal project: commit directly to `main`, commit working changes once they typecheck. No `Co-Authored-By` trailers. Done includes pushing to main unless said otherwise.
 - Cloudflare Access, DNS, and the capture service token are managed in `~/development/infrastructure/tf-cloudflare` (resources `tasks`, `tasks_capture`), not here.
