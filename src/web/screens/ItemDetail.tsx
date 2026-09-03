@@ -7,7 +7,7 @@ import type {
   Size,
   SpawnInput,
 } from "../../shared/api";
-import { SIZES } from "../../shared/api";
+import { ANYONE, SIZES } from "../../shared/api";
 import { useApp } from "../App";
 import { completeItem, demoteItem, dropItem, getItem, patchItem } from "../api";
 import { CompleteDialog } from "../components/CompleteDialog";
@@ -22,6 +22,11 @@ import { Link, useRouter } from "../router";
 
 interface Props {
   id: string;
+  /**
+   * Lets the two-pane layout know whether closing this item would throw away
+   * edits. Only the form knows that, so it reports it upward.
+   */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const STATE_LABELS: Record<ItemState, string> = {
@@ -42,7 +47,7 @@ function splitDueAt(dueAt: string | null): { date: string; time: string; hasTime
   return { date, time, hasTime: true };
 }
 
-export function ItemDetail({ id }: Props) {
+export function ItemDetail({ id, onDirtyChange }: Props) {
   const { me, personName, refreshMe, reportError } = useApp();
   const { navigate, back } = useRouter();
   const [detail, setDetail] = useState<ItemDetailResponse | null>(null);
@@ -78,6 +83,22 @@ export function ItemDetail({ id }: Props) {
   useEffect(() => {
     load();
   }, [load]);
+
+  const savedDue = splitDueAt(detail?.due_at ?? null);
+  const dirty =
+    detail !== null &&
+    (title !== detail.title ||
+      note !== detail.note ||
+      (size === "" ? null : size) !== detail.size ||
+      shared !== (detail.scope === "all") ||
+      dueDate !== savedDue.date ||
+      hasTime !== savedDue.hasTime ||
+      (hasTime && dueTime !== savedDue.time));
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -152,6 +173,9 @@ export function ItemDetail({ id }: Props) {
     );
   }
 
+  const owner =
+    detail.assignee === ANYONE ? "anyone" : detail.assignee === me.email ? "me" : "other";
+
   return (
     <div className="screen">
       <button type="button" className="back-link" onClick={() => back("/backlog")}>
@@ -160,6 +184,40 @@ export function ItemDetail({ id }: Props) {
       <header className="screen-header">
         <h1>{detail.title}</h1>
       </header>
+      <dl className="detail-summary">
+        <div>
+          <dt>Assigned to</dt>
+          <dd className={`owner-value owner-${owner}`}>{personName(detail.assignee)}</dd>
+        </div>
+        <div>
+          <dt>State</dt>
+          <dd>{STATE_LABELS[detail.state]}</dd>
+        </div>
+        <div>
+          <dt>Visible to</dt>
+          <dd>{detail.scope === "all" ? "Tony too" : "The household"}</dd>
+        </div>
+        {detail.is_look && (
+          <div className="wide">
+            <dt>Type</dt>
+            <dd>A look. 15 minutes, then write down what you found.</dd>
+          </div>
+        )}
+        {detail.found && (
+          <div className="wide">
+            <dt>Found</dt>
+            <dd>{detail.found}</dd>
+          </div>
+        )}
+        {detail.spawned_from && (
+          <div className="wide">
+            <dt>Came from</dt>
+            <dd>
+              <Link to={`/items/${detail.spawned_from}`}>The item this was split off</Link>
+            </dd>
+          </div>
+        )}
+      </dl>
       {(detail.state === "backlog" || detail.state === "now") && (
         <div className="detail-actions">
           {detail.state === "backlog" && (
@@ -238,18 +296,6 @@ export function ItemDetail({ id }: Props) {
           </button>
         </div>
       </form>
-      <section className="detail-facts">
-        <p>State: {STATE_LABELS[detail.state]}</p>
-        <p>Assignee: {personName(detail.assignee)}</p>
-        <p>{detail.scope === "all" ? "Shared with Tony" : "Household only"}</p>
-        {detail.is_look && <p>This is a look.</p>}
-        {detail.found && <p>Found: {detail.found}</p>}
-        {detail.spawned_from && (
-          <p>
-            <Link to={`/items/${detail.spawned_from}`}>Spawned from</Link>
-          </p>
-        )}
-      </section>
       <section className="timeline">
         <h2>History</h2>
         <ul>

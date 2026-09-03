@@ -33,6 +33,13 @@ export type ListRoute = Extract<Route, { name: "now" | "backlog" | "done" }>["na
 
 const LIST_ROUTES = new Set<string>(["now", "backlog", "done"]);
 
+const LIST_PATHS: Record<ListRoute, string> = { now: "/", backlog: "/backlog", done: "/done" };
+
+/** Where a list route lives, for closing an item back onto its list. */
+export function listPath(name: ListRoute): string {
+  return LIST_PATHS[name];
+}
+
 interface RouterState {
   route: Route;
   /**

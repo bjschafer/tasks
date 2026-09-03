@@ -143,7 +143,7 @@ test("the item page can move an item without going back to a list", async ({ pag
   await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "Promote" }).click();
 
-  await expect(page.getByText("State: In Now")).toBeVisible();
+  await expect(page.locator(".detail-summary")).toContainText("In Now");
   await expect(page.getByRole("button", { name: "Complete" })).toBeVisible();
 });
 
@@ -192,5 +192,28 @@ test.describe("wide screens", () => {
     await expect(page.getByRole("heading", { name: "Backlog", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
     await expect(page.locator(".item-card.selected")).toContainText(title);
+  });
+
+  test("clicking the list closes the item, unless it has unsaved edits", async ({
+    page,
+    request,
+  }) => {
+    const title = `Pane close ${Date.now()}`;
+    const item = await api<Item>(request, "/items", {
+      method: "POST",
+      data: { title, source: "web" },
+    });
+
+    await page.goto(`/items/${item.id}`);
+    await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+
+    // A half-typed note holds the item open, so the click cannot lose it.
+    await page.getByLabel("Note").fill("half typed");
+    await page.locator(".two-pane-list").click({ position: { x: 6, y: 400 } });
+    await expect(page).toHaveURL(`/items/${item.id}`);
+
+    await page.getByLabel("Note").fill("");
+    await page.locator(".two-pane-list").click({ position: { x: 6, y: 400 } });
+    await expect(page).toHaveURL("/backlog");
   });
 });

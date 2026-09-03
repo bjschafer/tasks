@@ -246,6 +246,38 @@ button:disabled {
   color: var(--anyone-text);
 }
 
+/* Who owns the item, always first in the meta row and always in the same
+   shape, so a mixed list can be scanned down one column. The dot repeats
+   the card's ownership colour at badge size. */
+.badge-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.badge-owner::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.badge-owner.owner-me {
+  background: none;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.badge-owner.owner-anyone {
+  background: var(--anyone);
+  color: var(--anyone-text);
+}
+
+.badge-owner.owner-other {
+  color: var(--text);
+}
+
 /* Done is the ordinary outcome on this screen, so it stays quiet; dropped is
    the one worth spotting. */
 .badge-done {
@@ -594,13 +626,61 @@ textarea {
   margin-left: auto;
 }
 
-.detail-facts {
-  margin-top: 20px;
+/* The item's standing facts, as labelled pairs in one panel rather than a
+   stack of sentences: the label is quiet, the value is the thing you read. */
+.detail-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px 20px;
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.detail-summary > div {
+  min-width: 0;
+}
+
+.detail-summary .wide {
+  grid-column: 1 / -1;
+}
+
+.detail-summary dt {
+  font-size: 0.75em;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
   color: var(--text-dim);
-  font-size: 0.9em;
+}
+
+.detail-summary dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+/* Same ownership colour as the list rows, so the two read as one idea. */
+.owner-value {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
+}
+
+.owner-value::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  flex: 0 0 auto;
+}
+
+.owner-value.owner-me::before {
+  background: var(--accent);
+}
+
+.owner-value.owner-anyone::before {
+  background: var(--anyone);
 }
 
 /* Timeline */
@@ -866,6 +946,8 @@ dialog.picker-dialog::backdrop {
   max-width: none;
 }
 
+/* Clicking anywhere here that is not itself a control closes the item beside
+   it; App owns that click. */
 .two-pane-list {
   border-right: 1px solid var(--border);
   min-width: 0;

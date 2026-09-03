@@ -14,17 +14,19 @@ interface Props {
 
 /**
  * Compact row used by Now, Backlog and Done. Looks get a badge and the
- * 15-minute rule; ownership is colour-coded so a mixed list reads at a
- * glance: mine carries an accent stripe, "Anyone" is amber with a dashed
- * border, and someone else's shows their name. A finished item shows how it
- * ended and when, instead of its age and the rule it no longer has to follow.
- * Due dates ride along quietly until they are close or past.
+ * 15-minute rule; every row names its assignee in the same leading slot, so
+ * "whose is this" is answered without reading the card, and the colour
+ * backs it up: mine is the accent, "Anyone" is amber and dashed. A finished
+ * item shows how it ended and when, instead of its age and the rule it no
+ * longer has to follow. Due dates ride along quietly until they are close
+ * or past.
  */
 export function ItemCard({ item, actions, selected }: Props) {
   const { me, personName } = useApp();
   const owner = item.assignee === ANYONE ? "anyone" : item.assignee === me.email ? "me" : "other";
   const finished = item.state === "done" || item.state === "dropped";
   const due = item.due_at && !finished ? dueLabel(item.due_at) : null;
+  const ownerLabel = owner === "me" ? "Mine" : personName(item.assignee);
   return (
     <li
       className={`item-card assignee-${owner}${selected ? " selected" : ""}`}
@@ -35,6 +37,7 @@ export function ItemCard({ item, actions, selected }: Props) {
           {item.title}
         </Link>
         <div className="item-meta">
+          <span className={`badge badge-owner owner-${owner}`}>{ownerLabel}</span>
           {item.state === "done" && <span className="badge badge-done">Done</span>}
           {item.state === "dropped" && <span className="badge badge-dropped">Dropped</span>}
           {item.is_look && <span className="badge badge-look">Look</span>}
@@ -46,8 +49,6 @@ export function ItemCard({ item, actions, selected }: Props) {
             </span>
           )}
           <span className="item-size">{sizeLabel(item.size)}</span>
-          {owner === "anyone" && <span className="badge badge-anyone">Anyone</span>}
-          {owner === "other" && <span className="badge">{personName(item.assignee)}</span>}
           {me.role === "member" && item.scope === "all" && <span className="badge">Shared</span>}
           <span className="item-age">
             {finished

@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ANYONE } from "../shared/api";
 import type { Me, UserSummary } from "../shared/api";
 import { ApiRequestError, getMe, getUsers, patchMe } from "./api";
@@ -7,7 +15,7 @@ import { Nav } from "./components/Nav";
 import { ToastProvider, useToast } from "./components/Toast";
 import { describeError } from "./format";
 import type { ListRoute, Route } from "./router";
-import { RouterProvider, useRouter } from "./router";
+import { listPath, RouterProvider, useRouter } from "./router";
 import { Backlog } from "./screens/Backlog";
 import { Done } from "./screens/Done";
 import { Help } from "./screens/Help";
@@ -65,19 +73,58 @@ function listScreen(name: ListRoute) {
 }
 
 function Screens() {
-  const { route, listRoute } = useRouter();
+  const { route, listRoute, navigate } = useRouter();
+  const toast = useToast();
   const wide = useMediaQuery("(min-width: 1080px)");
+  const [detailDirty, setDetailDirty] = useState(false);
   useDocumentTitle(route);
 
-  // Wide screens keep the list you came from beside the item, so opening one
-  // does not throw the list away. Phones get the detail on its own.
+  // On the two-pane layout the list is also the way out of an item: clicking
+  // its empty space, or Escape, puts the list back on its own. Unsaved edits
+  // hold it open, since closing would silently lose them.
+  const closeDetail = useCallback(() => {
+    if (detailDirty) {
+      toast.show("This item has unsaved changes. Save them first.");
+      return;
+    }
+    navigate(listPath(listRoute), { replace: true });
+  }, [detailDirty, listRoute, navigate, toast]);
+
+  // Listeners rather than JSX handlers: the pane is a region you click past,
+  // not a control, and Escape has to work wherever the focus happens to be.
+  const listPane = useRef<HTMLDivElement>(null);
+  const closable = wide && route.name === "item";
+  useEffect(() => {
+    const pane = listPane.current;
+    if (!closable || !pane) return;
+    const onClick = (e: MouseEvent) => {
+      // Anything the list itself handles keeps its own meaning.
+      if ((e.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+      closeDetail();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      // A dialog handles its own Escape; closing the item underneath it too
+      // would take two steps at once.
+      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      closeDetail();
+    };
+    pane.addEventListener("click", onClick);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      pane.removeEventListener("click", onClick);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [closable, closeDetail]);
+
   if (route.name === "item") {
     if (!wide) return <ItemDetail id={route.id} />;
     return (
       <div className="two-pane">
-        <div className="two-pane-list">{listScreen(listRoute)}</div>
+        <div className="two-pane-list" ref={listPane}>
+          {listScreen(listRoute)}
+        </div>
         <div className="two-pane-detail">
-          <ItemDetail id={route.id} />
+          <ItemDetail id={route.id} key={route.id} onDirtyChange={setDetailDirty} />
         </div>
       </div>
     );
