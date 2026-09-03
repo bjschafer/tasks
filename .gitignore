@@ -8,6 +8,11 @@ dist/
 .env.local
 .env.*.local
 
+# Playwright output: browser screenshots, reports, traces.
+.screenshots/
+playwright-report/
+test-results/
+
 # AI working docs, ephemeral by convention.
 slopdocs/
 

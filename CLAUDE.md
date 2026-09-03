@@ -13,10 +13,13 @@ bun install
 bun run db:migrate:local  # once, and after adding a migration: local D1 schema for dev
 bun run dev            # vite dev server on :5173, Worker runs inside it (needs .dev.vars, see .dev.vars.example)
 bun run build          # vite build -> dist/client + dist/tasks
-bun run typecheck      # web + worker tsconfigs; the primary gate
+bun run typecheck      # web + worker + e2e tsconfigs; the primary gate
 bun run lint           # oxlint (must stay green)
 bun run fmt            # oxfmt; run before committing, fmt:check must be green
 bun run test           # vitest (Workers pool + local D1)
+bun run e2e            # playwright: browser specs in e2e/, boots the dev server itself
+bun run e2e:install    # once per machine: download the chromium + webkit builds
+bun run drive /backlog # ad-hoc: open a screen, screenshot it to .screenshots/, report console errors
 bun run cf-typegen     # regenerate worker-configuration.d.ts after wrangler.jsonc changes
 ```
 
@@ -30,6 +33,7 @@ src/worker/         Hono app: auth, rules, handlers, calendar write-through, sta
 src/web/            React PWA: Now / Backlog / Review screens, polling, share target
 migrations/         D1 migrations (wrangler d1 migrations)
 test/               route tests against the Worker in Miniflare
+e2e/                playwright specs (*.spec.ts) driving the real UI on :5173
 ```
 
 ## Rules that govern the code
