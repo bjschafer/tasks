@@ -20,6 +20,10 @@
     "run_worker_first": ["/api/*"],
   },
 
+  // Daily digest (spec §15.2): the scheduled handler runs hourly and matches
+  // each user's digest_hour against their local hour in prefs.digest_tz.
+  "triggers": { "crons": ["0 * * * *"] },
+
   "d1_databases": [
     {
       "binding": "DB",

@@ -39,6 +39,10 @@ export function Help() {
             <strong>Now is capped.</strong> When your Now is full, promoting one more thing asks you
             to swap something out. The swapped item goes back to the backlog.
           </li>
+          <li>
+            Tap the cap badge (the "n/5" in the corner) to open the Now settings: how many items
+            fit, and how many days an untouched one can sit before it counts as stale.
+          </li>
         </ul>
       </section>
 
@@ -50,6 +54,10 @@ export function Help() {
           minutes, then write down what you found. Completing a look asks for that note and offers
           to create a follow-up item with a real size. That is how vague work turns into sized work
           without clogging up Now.
+        </p>
+        <p>
+          A look sitting in Now has a <strong>Start</strong> button. It runs a 15-minute countdown
+          right on the card, and when the clock runs out the card asks what you found.
         </p>
       </section>
 
@@ -71,12 +79,39 @@ export function Help() {
       </section>
 
       <section>
+        <h2>When Now goes stale</h2>
+        <p>
+          Being in Now is a promise, not progress. An item nobody has touched for a few days (three
+          by default) is <strong>stale</strong>. The card says so right where it sits, and{" "}
+          <Link to="/review">Review</Link> puts it first, ahead of anything else waiting.
+        </p>
+        <p>
+          A stale item gets the same kind of choice as any other: <strong>still on it</strong>, send
+          it back with a reason, turn it into a look, split it, or drop it. "Still on it" is a real
+          answer, and it is recorded, same as the rest. The point is not to shame you into finishing
+          it, it is to turn a thing you keep not doing into a decision instead of a feeling.
+        </p>
+      </section>
+
+      <section>
+        <h2>Doing one thing</h2>
+        <p>
+          Pin one item in Now as the thing you are doing right now. It sits at the top of the list,
+          in its own slot, so there is never a question of what you meant to be working on. The pin
+          clears itself the moment that item leaves Now.
+        </p>
+      </section>
+
+      <section>
         <h2>Review</h2>
         <p>
-          The <Link to="/review">Review</Link> screen shows backlog items nobody has touched in a
-          week, oldest first, one at a time. For each one: <strong>keep</strong> it,{" "}
-          <strong>promote</strong> it, turn it into a <strong>look</strong>, or{" "}
-          <strong>drop</strong> it. A few minutes of this now and then keeps the backlog honest.
+          The <Link to="/review">Review</Link> screen goes through what needs a decision, one item
+          at a time: stale Now items first, then backlog items nobody has touched in a week, oldest
+          first. A <strong>Mine / Anyone</strong> chip switches between what is yours and
+          everyone's. For a backlog item, five buttons: <strong>keep</strong> it,{" "}
+          <strong>promote</strong> it, turn it into a <strong>look</strong>, <strong>split</strong>{" "}
+          it, or <strong>drop</strong> it. Keep is recorded and the item will not come back for a
+          week. A few minutes of this now and then keeps the backlog honest.
         </p>
       </section>
 
@@ -87,6 +122,10 @@ export function Help() {
           clear the date and the calendar follows. Dropping the item removes the event. Completing
           it leaves the event in place. Nothing is ever read back from the calendar, so edit dates
           here, not there.
+        </p>
+        <p>
+          <strong>Do this again</strong> when completing an item creates a copy, due however many
+          days out you choose, and it lands on the calendar the same way any dated item does.
         </p>
       </section>
 
@@ -114,8 +153,33 @@ export function Help() {
         <h2>Who sees what</h2>
         <p>
           Items are household only unless you tick <strong>Share with Tony</strong> when adding or
-          editing one. Shared items show a "Shared" badge. A Tony sees and creates only shared
-          items, and can hand them back to "Anyone" but not to a specific person.
+          editing one. Shared items show a "Shared" badge. Tony sees and creates only shared items,
+          and can hand them back to "Anyone" but not to a specific person.
+        </p>
+      </section>
+
+      <section>
+        <h2>Notifications</h2>
+        <p>
+          The <Link to="/inbox">Inbox</Link> lists what has happened to your items: things assigned
+          to you, things finished that you had a hand in. Turn on push there to get the same as a
+          notification instead of having to check.
+        </p>
+        <p>
+          The Inbox also has a daily digest: opt in, pick an hour, and once a day it reports where
+          things stand: how many items are in Now, how many are waiting on a decision, how many
+          finished this week. It never tells you to do anything, and it stays silent on a day when
+          Now is empty and nothing is waiting, since there is nothing to say.
+        </p>
+      </section>
+
+      <section>
+        <h2>Patterns</h2>
+        <p>
+          <Link to="/patterns">Patterns</Link> is the only place the log gets read back: how long
+          things sit in Now, how often Now fills up, why items get sent back, how backlog items age.
+          It is worth a look after a month, not a day; day to day, none of it should change what you
+          do.
         </p>
       </section>
     </div>

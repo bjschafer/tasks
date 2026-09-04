@@ -28,27 +28,21 @@ export function reasonLabel(reason: DemoteReason): string {
   return REASON_LABELS[reason];
 }
 
-/** Coarse relative time ("3 minutes ago", "5 days ago"). Good enough for a task list. */
-export function relativeTime(iso: string): string {
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return iso;
-  const diffSec = Math.round((Date.now() - then) / 1000);
-  const future = diffSec < 0;
-  const abs = Math.abs(diffSec);
+const TIME_UNITS: [number, string][] = [
+  [60, "second"],
+  [60, "minute"],
+  [24, "hour"],
+  [7, "day"],
+  [4.345, "week"],
+  [12, "month"],
+  [Number.POSITIVE_INFINITY, "year"],
+];
 
-  const units: [number, string][] = [
-    [60, "second"],
-    [60, "minute"],
-    [24, "hour"],
-    [7, "day"],
-    [4.345, "week"],
-    [12, "month"],
-    [Number.POSITIVE_INFINITY, "year"],
-  ];
-
-  let value = abs;
+/** Shared by relativeTime and timeSince: how many of which unit an absolute second count is. */
+function durationParts(absSec: number): { rounded: number; unit: string } {
+  let value = absSec;
   let unit = "second";
-  for (const [size, name] of units) {
+  for (const [size, name] of TIME_UNITS) {
     if (value < size) {
       unit = name;
       break;
@@ -56,9 +50,63 @@ export function relativeTime(iso: string): string {
     value = Math.floor(value / size);
     unit = name;
   }
-  const rounded = Math.max(1, Math.floor(value));
+  return { rounded: Math.max(1, Math.floor(value)), unit };
+}
+
+/** Coarse relative time ("3 minutes ago", "5 days ago"). Good enough for a task list. */
+export function relativeTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return iso;
+  const diffSec = Math.round((Date.now() - then) / 1000);
+  const future = diffSec < 0;
+  const { rounded, unit } = durationParts(Math.abs(diffSec));
   const plural = rounded === 1 ? unit : `${unit}s`;
   return future ? `in ${rounded} ${plural}` : `${rounded} ${plural} ago`;
+}
+
+/**
+ * Bare duration, no "ago": "just now", "12 minutes", "5 hours", "3 days",
+ * "2 weeks". Same unit ladder as relativeTime, for sentences that supply
+ * their own frame ("In Now for 3 days").
+ */
+export function timeSince(iso: string, now = Date.now()): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return iso;
+  const diffSec = Math.round((now - then) / 1000);
+  if (diffSec < 60) return "just now";
+  const { rounded, unit } = durationParts(diffSec);
+  const plural = rounded === 1 ? unit : `${unit}s`;
+  return `${rounded} ${plural}`;
+}
+
+/** "m:ss" countdown, clamped at 0:00. For the look timer. */
+export function countdown(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(totalSec / 60);
+  const seconds = totalSec % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+function roundedNumber(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+/**
+ * A minute count as a person reads it: "45 minutes", "2.5 hours", "3 days".
+ * Used by Patterns, which gets everything in minutes from the API.
+ */
+export function minutesLabel(minutes: number | null): string {
+  if (minutes === null) return "no data";
+  if (minutes < 60) {
+    const m = Math.round(minutes);
+    return `${m} ${m === 1 ? "minute" : "minutes"}`;
+  }
+  if (minutes < 60 * 24) {
+    const hours = Math.round((minutes / 60) * 2) / 2;
+    return `${roundedNumber(hours)} ${hours === 1 ? "hour" : "hours"}`;
+  }
+  const days = Math.round((minutes / (60 * 24)) * 2) / 2;
+  return `${roundedNumber(days)} ${days === 1 ? "day" : "days"}`;
 }
 
 /**
@@ -130,7 +178,9 @@ export function describeEvent(evt: ItemEvent): string {
   switch (evt.type) {
     case "created": {
       const source = payloadString(p, "source") ?? "web";
-      return source === "split" ? "Created by splitting another item" : `Created via ${source}`;
+      if (source === "split") return "Created by splitting another item";
+      if (source === "repeat") return "Created by repeating a finished item";
+      return `Created via ${source}`;
     }
     case "edited": {
       const changed = p.changed;
@@ -174,7 +224,11 @@ export function describeEvent(evt: ItemEvent): string {
     case "calendar_error":
       return `Calendar error: ${payloadString(p, "message") ?? "unknown"}`;
     case "promote_rejected":
-      return "Promote was rejected";
+      return "Promote refused: Now was full";
+    case "reviewed":
+      return payloadString(p, "state") === "now" ? "Reviewed: still on it" : "Reviewed and kept";
+    case "started":
+      return "Started the clock";
     default:
       return evt.type;
   }

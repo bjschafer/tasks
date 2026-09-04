@@ -1,4 +1,9 @@
-import { DEMOTE_REASONS, type DemoteReason, type StatsBucket } from "../shared/api";
+import {
+  DEMOTE_REASONS,
+  type DemoteReason,
+  type StatsBucket,
+  type StatsCounts,
+} from "../shared/api";
 import type { AppContext } from "./db";
 import { badRequest } from "./errors";
 
@@ -108,12 +113,24 @@ async function computeBucket(env: Env, opts: BucketOpts): Promise<StatsBucket> {
     .filter((v): v is number => typeof v === "number");
   const median_minutes_in_now = round(median(minutesValues), 1);
 
+  const droppedCount = await countEvents("dropped");
+  const reviewedCount = await countEvents("reviewed");
+  const counts: StatsCounts = {
+    completed: completedRows.length,
+    dropped: droppedCount,
+    promoted: promotedCount,
+    demoted: demoteRows.length,
+    reviewed: reviewedCount,
+    looks_completed: lookDenom,
+  };
+
   return {
     backlog_age_median_days,
     cap_hit_rate,
     demote_reasons,
     look_conversion_rate,
     median_minutes_in_now,
+    counts,
   };
 }
 

@@ -1,5 +1,6 @@
 import {
   ANYONE,
+  DEFAULT_NOW_STALE_DAYS,
   SIZES,
   type CreateItemBody,
   type CreateSource,
@@ -12,6 +13,7 @@ import {
   type AppContext,
   type ItemRow,
   eventInsert,
+  getUserRow,
   getVisibleItemRow,
   mapEvent,
   mapItem,
@@ -21,6 +23,7 @@ import {
 import { ApiError, badRequest, notFound } from "./errors";
 import { newId } from "./ids";
 import { notifyTargets } from "./notifications";
+import { attachNowMeta, staleDaysFor } from "./now-meta";
 import { sendPushTo } from "./push";
 
 const SCOPES: readonly Scope[] = ["household", "all"];
@@ -213,10 +216,11 @@ export async function listItems(c: AppContext): Promise<Response> {
 
   let assigneeParam = c.req.query("assignee");
   if (!assigneeParam && view === "now") assigneeParam = "me";
+  let assigneeValue: string | undefined;
   if (assigneeParam) {
-    const value = assigneeParam === "me" ? user.email : assigneeParam.toLowerCase();
+    assigneeValue = assigneeParam === "me" ? user.email : assigneeParam.toLowerCase();
     conditions.push("assignee = ?");
-    params.push(value);
+    params.push(assigneeValue);
   }
 
   if (user.role === "guest") conditions.push("scope = 'all'");
@@ -236,6 +240,13 @@ export async function listItems(c: AppContext): Promise<Response> {
   // The done screen shows why something was dropped, and that lives in the
   // event, not on the row (spec §12).
   if (view === "done") await attachDropReasons(env, items);
+  if (view === "now" && items.length > 0) {
+    // Every Now item shares the assignee param (R2: 'anyone' never reaches
+    // now), so one prefs lookup covers the whole page.
+    const assigneeUser = assigneeValue ? await getUserRow(env, assigneeValue) : null;
+    const staleDays = assigneeUser ? staleDaysFor(assigneeUser) : DEFAULT_NOW_STALE_DAYS;
+    await attachNowMeta(env, items, staleDays);
+  }
   return c.json({ items });
 }
 

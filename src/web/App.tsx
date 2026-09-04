@@ -22,6 +22,7 @@ import { Help } from "./screens/Help";
 import { Inbox } from "./screens/Inbox";
 import { ItemDetail } from "./screens/ItemDetail";
 import { Now } from "./screens/Now";
+import { Patterns } from "./screens/Patterns";
 import { QuickAdd } from "./screens/QuickAdd";
 import { Review } from "./screens/Review";
 
@@ -58,6 +59,7 @@ const TITLES: Record<Route["name"], string> = {
   backlog: "Backlog",
   review: "Review",
   done: "Done",
+  patterns: "Patterns",
   item: "Item",
   add: "Quick add",
   inbox: "Inbox",
@@ -162,6 +164,8 @@ function Screens() {
       return <Review />;
     case "done":
       return <Done />;
+    case "patterns":
+      return <Patterns />;
     case "add":
       return <QuickAdd />;
     case "inbox":

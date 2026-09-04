@@ -1,3 +1,4 @@
+import { env } from "cloudflare:test";
 import type { Item, ItemDetailResponse, ItemsResponse } from "../src/shared/api";
 import { describe, expect, it } from "vitest";
 import { api, as } from "./helpers";
@@ -203,6 +204,63 @@ describe("GET /items", () => {
     expect(items.every((i) => i.assignee === BRAXTON)).toBe(true);
     expect(items.map((i) => i.id)).toContain(mineItem.id);
     expect(items.map((i) => i.id)).not.toContain(hersItem.id);
+  });
+});
+
+describe("GET /items?view=now: derived fields (R11)", () => {
+  it("carries touched_at, started_at, and stale (using now_stale_days)", async () => {
+    const create = await api(
+      "POST",
+      "/items",
+      { title: "a look", is_look: true },
+      await as(BRAXTON),
+    );
+    const item = (await create.json()) as Item;
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
+
+    const fresh = await api("GET", "/items?view=now", undefined, await as(BRAXTON));
+    const { items: freshItems } = (await fresh.json()) as ItemsResponse;
+    const freshItem = freshItems.find((i) => i.id === item.id);
+    expect(freshItem?.touched_at).toBeDefined();
+    expect(freshItem?.stale).toBe(false);
+    expect(freshItem?.started_at).toBeNull();
+
+    await api("POST", `/items/${item.id}/start`, undefined, await as(BRAXTON));
+    const started = await api("GET", "/items?view=now", undefined, await as(BRAXTON));
+    const { items: startedItems } = (await started.json()) as ItemsResponse;
+    expect(startedItems.find((i) => i.id === item.id)?.started_at).not.toBeNull();
+
+    // Braxton's default now_stale_days is 3; backdate every event on the
+    // item past that so it reads as stale.
+    const fourDaysAgo = new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
+      .bind(fourDaysAgo, item.id)
+      .run();
+
+    const stale = await api("GET", "/items?view=now", undefined, await as(BRAXTON));
+    const { items: staleItems } = (await stale.json()) as ItemsResponse;
+    expect(staleItems.find((i) => i.id === item.id)?.stale).toBe(true);
+  });
+
+  it("honours a per-user now_stale_days pref", async () => {
+    await api("PATCH", "/me", { prefs: { now_stale_days: 1 } }, await as(BRAXTON));
+    const create = await api(
+      "POST",
+      "/items",
+      { title: "quick to stale", size: "15m" },
+      await as(BRAXTON),
+    );
+    const item = (await create.json()) as Item;
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
+
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
+      .bind(twoDaysAgo, item.id)
+      .run();
+
+    const res = await api("GET", "/items?view=now", undefined, await as(BRAXTON));
+    const { items } = (await res.json()) as ItemsResponse;
+    expect(items.find((i) => i.id === item.id)?.stale).toBe(true);
   });
 });
 

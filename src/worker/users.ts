@@ -1,6 +1,22 @@
-import type { PatchMeBody, Role, UserSummary } from "../shared/api";
+import {
+  DIGEST_HOUR_PREF,
+  DIGEST_TZ_PREF,
+  NOW_STALE_DAYS_PREF,
+  type PatchMeBody,
+  type Role,
+  type UserSummary,
+} from "../shared/api";
 import { type AppContext, getUserRow, parseJsonBody } from "./db";
 import { badRequest, forbidden } from "./errors";
+
+function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 async function nowCount(env: Env, email: string): Promise<number> {
   const row = await env.DB.prepare(
@@ -46,6 +62,27 @@ export async function patchMe(c: AppContext): Promise<Response> {
     if (typeof body.prefs !== "object" || body.prefs === null || Array.isArray(body.prefs)) {
       throw badRequest("prefs must be a JSON object");
     }
+    const prefs = body.prefs as Record<string, unknown>;
+
+    if (NOW_STALE_DAYS_PREF in prefs) {
+      const v = prefs[NOW_STALE_DAYS_PREF];
+      if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 30) {
+        throw badRequest("prefs.now_stale_days must be an integer between 1 and 30");
+      }
+    }
+    if (DIGEST_HOUR_PREF in prefs) {
+      const v = prefs[DIGEST_HOUR_PREF];
+      if (v !== null && (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 23)) {
+        throw badRequest("prefs.digest_hour must be null or an integer between 0 and 23");
+      }
+    }
+    if (DIGEST_TZ_PREF in prefs) {
+      const v = prefs[DIGEST_TZ_PREF];
+      if (typeof v !== "string" || !isValidTimeZone(v)) {
+        throw badRequest("prefs.digest_tz must be a valid IANA time zone");
+      }
+    }
+
     sets.push("prefs = ?");
     params.push(JSON.stringify(body.prefs));
   }

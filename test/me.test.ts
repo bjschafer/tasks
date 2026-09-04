@@ -44,6 +44,64 @@ describe("PATCH /me", () => {
     const res = await api("PATCH", "/me", { prefs: "not an object" }, await as(BRAXTON));
     expect(res.status).toBe(400);
   });
+
+  it("validates now_stale_days: integer 1..30", async () => {
+    const ok = await api("PATCH", "/me", { prefs: { now_stale_days: 5 } }, await as(BRAXTON));
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as Me).prefs.now_stale_days).toBe(5);
+
+    const tooLow = await api("PATCH", "/me", { prefs: { now_stale_days: 0 } }, await as(BRAXTON));
+    expect(tooLow.status).toBe(400);
+
+    const tooHigh = await api("PATCH", "/me", { prefs: { now_stale_days: 31 } }, await as(BRAXTON));
+    expect(tooHigh.status).toBe(400);
+
+    const notInt = await api("PATCH", "/me", { prefs: { now_stale_days: 2.5 } }, await as(BRAXTON));
+    expect(notInt.status).toBe(400);
+  });
+
+  it("validates digest_hour: null or integer 0..23", async () => {
+    const ok = await api("PATCH", "/me", { prefs: { digest_hour: 8 } }, await as(BRAXTON));
+    expect(ok.status).toBe(200);
+
+    const off = await api("PATCH", "/me", { prefs: { digest_hour: null } }, await as(BRAXTON));
+    expect(off.status).toBe(200);
+
+    const tooHigh = await api("PATCH", "/me", { prefs: { digest_hour: 24 } }, await as(BRAXTON));
+    expect(tooHigh.status).toBe(400);
+
+    const negative = await api("PATCH", "/me", { prefs: { digest_hour: -1 } }, await as(BRAXTON));
+    expect(negative.status).toBe(400);
+  });
+
+  it("validates digest_tz: a valid IANA zone", async () => {
+    const ok = await api(
+      "PATCH",
+      "/me",
+      { prefs: { digest_tz: "America/Chicago" } },
+      await as(BRAXTON),
+    );
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as Me).prefs.digest_tz).toBe("America/Chicago");
+
+    const bad = await api("PATCH", "/me", { prefs: { digest_tz: "Not/AZone" } }, await as(BRAXTON));
+    expect(bad.status).toBe(400);
+
+    const notString = await api("PATCH", "/me", { prefs: { digest_tz: 5 } }, await as(BRAXTON));
+    expect(notString.status).toBe(400);
+  });
+
+  it("passes other pref keys through untouched", async () => {
+    const res = await api(
+      "PATCH",
+      "/me",
+      { prefs: { theme: "dark", focus_item: "abc123" } },
+      await as(BRAXTON),
+    );
+    expect(res.status).toBe(200);
+    const me = (await res.json()) as Me;
+    expect(me.prefs).toEqual({ theme: "dark", focus_item: "abc123" });
+  });
 });
 
 describe("GET /users", () => {

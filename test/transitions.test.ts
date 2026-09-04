@@ -5,7 +5,7 @@ import type {
   PromoteResponse,
 } from "../src/shared/api";
 import { describe, expect, it } from "vitest";
-import { api, as } from "./helpers";
+import { api, as, setCalendarResponseStatus } from "./helpers";
 
 const BRAXTON = "braxton@cmdcentral.xyz";
 const JACKIE = "jacqueline.schafer@cmdcentral.xyz";
@@ -239,6 +239,152 @@ describe("complete", () => {
     await api("POST", `/items/${item.id}/complete`, {}, await as(BRAXTON));
     const res = await api("POST", `/items/${item.id}/complete`, {}, await as(BRAXTON));
     expect(res.status).toBe(409);
+  });
+
+  it("repeat creates a backlog copy due after_days out, with a created{source:'repeat'} event", async () => {
+    const item = await createItem({ size: "1h", note: "the note" });
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
+
+    const expected = new Date();
+    expected.setUTCDate(expected.getUTCDate() + 7);
+    const expectedDueAt = expected.toISOString().slice(0, 10);
+
+    const res = await api(
+      "POST",
+      `/items/${item.id}/complete`,
+      { repeat: { after_days: 7 } },
+      await as(BRAXTON),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CompleteResponse;
+    const repeated = body.repeated;
+    expect(repeated).toBeDefined();
+    expect(repeated?.title).toBe(item.title);
+    expect(repeated?.note).toBe(item.note);
+    expect(repeated?.assignee).toBe(item.assignee);
+    expect(repeated?.scope).toBe(item.scope);
+    expect(repeated?.spawned_from).toBe(item.id);
+    expect(repeated?.state).toBe("backlog");
+    expect(repeated?.due_at).toBe(expectedDueAt);
+    expect(repeated?.calendar_uid).toBe(repeated?.id);
+
+    const events = await eventsFor(repeated?.id as string);
+    const created = events.find((e) => e.type === "created");
+    expect(created?.payload).toMatchObject({ source: "repeat", due_at: expectedDueAt });
+  });
+
+  it("rejects an out-of-range repeat.after_days", async () => {
+    const item = await createItem();
+    const res = await api(
+      "POST",
+      `/items/${item.id}/complete`,
+      { repeat: { after_days: 0 } },
+      await as(BRAXTON),
+    );
+    expect(res.status).toBe(400);
+
+    const item2 = await createItem();
+    const res2 = await api(
+      "POST",
+      `/items/${item2.id}/complete`,
+      { repeat: { after_days: 400 } },
+      await as(BRAXTON),
+    );
+    expect(res2.status).toBe(400);
+  });
+
+  it("a failed calendar write for the repeat still returns 200 (drop's rule)", async () => {
+    setCalendarResponseStatus(500);
+    const item = await createItem({ size: "1h" });
+    const res = await api(
+      "POST",
+      `/items/${item.id}/complete`,
+      { repeat: { after_days: 3 } },
+      await as(BRAXTON),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CompleteResponse;
+    expect(body.repeated?.calendar_uid).toBeNull();
+
+    const events = await eventsFor(body.repeated?.id as string);
+    expect(events.some((e) => e.type === "calendar_error")).toBe(true);
+  });
+
+  it("both spawned and repeated can be present together", async () => {
+    const item = await createItem({ is_look: true });
+    const res = await api(
+      "POST",
+      `/items/${item.id}/complete`,
+      {
+        found: "found it",
+        spawn: { title: "follow up", size: "15m" },
+        repeat: { after_days: 1 },
+      },
+      await as(BRAXTON),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CompleteResponse;
+    expect(body.spawned).toHaveLength(1);
+    expect(body.repeated).toBeDefined();
+  });
+});
+
+describe("keep", () => {
+  it("writes a reviewed event on a backlog item, changing nothing else", async () => {
+    const item = await createItem();
+    const res = await api("POST", `/items/${item.id}/keep`, undefined, await as(BRAXTON));
+    expect(res.status).toBe(200);
+    const updated = (await res.json()) as Item;
+    expect(updated.state).toBe("backlog");
+    expect(updated.title).toBe(item.title);
+
+    const events = await eventsFor(item.id);
+    expect(events[0]).toMatchObject({ type: "reviewed", payload: { state: "backlog" } });
+  });
+
+  it("writes a reviewed event on a now item, recording its state", async () => {
+    const item = await createItem({ size: "15m" });
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
+    const res = await api("POST", `/items/${item.id}/keep`, undefined, await as(BRAXTON));
+    expect(res.status).toBe(200);
+
+    const events = await eventsFor(item.id);
+    expect(events[0]).toMatchObject({ type: "reviewed", payload: { state: "now" } });
+  });
+
+  it("409 invalid_transition once done or dropped", async () => {
+    const item = await createItem();
+    await api("POST", `/items/${item.id}/complete`, {}, await as(BRAXTON));
+    const res = await api("POST", `/items/${item.id}/keep`, undefined, await as(BRAXTON));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "invalid_transition" });
+  });
+});
+
+describe("start", () => {
+  it("409 invalid_transition on a backlog item", async () => {
+    const item = await createItem();
+    const res = await api("POST", `/items/${item.id}/start`, undefined, await as(BRAXTON));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "invalid_transition" });
+  });
+
+  it("sets started_at on a now item, and a second start restarts it", async () => {
+    const item = await createItem({ is_look: true });
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
+
+    const first = await api("POST", `/items/${item.id}/start`, undefined, await as(BRAXTON));
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as Item;
+    expect(firstBody.started_at).not.toBeNull();
+
+    const second = await api("POST", `/items/${item.id}/start`, undefined, await as(BRAXTON));
+    expect(second.status).toBe(200);
+    const secondBody = (await second.json()) as Item;
+    expect(secondBody.started_at).not.toBeNull();
+
+    const events = await eventsFor(item.id);
+    expect(events.filter((e) => e.type === "started")).toHaveLength(2);
   });
 });
 

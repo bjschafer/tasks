@@ -8,6 +8,7 @@ import {
   type Item,
   type PromoteBody,
   type ReassignBody,
+  type RepeatInput,
   type SpawnInput,
   type SplitBody,
 } from "../shared/api";
@@ -26,6 +27,7 @@ import {
 import { ApiError, badRequest, invalidTransition, notFound } from "./errors";
 import { newId } from "./ids";
 import { notifyTargets } from "./notifications";
+import { attachNowMeta, staleDaysForAssignee } from "./now-meta";
 import { sendPushTo } from "./push";
 
 async function reload(env: Env, id: string): Promise<Item> {
@@ -79,6 +81,40 @@ function insertSpawnedItem(
     opts.now,
     opts.now,
   );
+}
+
+/** Inserts the backlog copy made by complete's `repeat` (spec §7.2): same
+ * title/note/size/is_look/assignee/scope as `row`, due on `dueAt`. */
+function insertRepeatedItem(
+  env: Env,
+  row: ItemRow,
+  opts: { id: string; dueAt: string; spawnedFrom: string; actor: string; now: string },
+): D1PreparedStatement {
+  return env.DB.prepare(
+    `INSERT INTO items
+      (id, title, note, state, assignee, scope, is_look, size, due_at, spawned_from, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(
+    opts.id,
+    row.title,
+    row.note,
+    row.assignee,
+    row.scope,
+    row.is_look,
+    row.size,
+    opts.dueAt,
+    opts.spawnedFrom,
+    opts.actor,
+    opts.now,
+    opts.now,
+  );
+}
+
+/** UTC calendar date `days` after `fromIso`, as YYYY-MM-DD. */
+function addDaysAsDate(fromIso: string, days: number): string {
+  const d = new Date(fromIso);
+  const shifted = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + days));
+  return shifted.toISOString().slice(0, 10);
 }
 
 export async function claim(c: AppContext): Promise<Response> {
@@ -219,6 +255,61 @@ async function setLook(c: AppContext, mark: boolean): Promise<Response> {
 
 export const markLook = (c: AppContext) => setLook(c, true);
 export const unmarkLook = (c: AppContext) => setLook(c, false);
+
+/** "I looked at this and decided to keep it" (spec §7.2, R11 touch). Changes
+ * nothing but updated_at; the reviewed event is what un-stales the item. */
+export async function keep(c: AppContext): Promise<Response> {
+  const env = c.env;
+  const user = c.get("user");
+  const id = requiredParam(c, "id");
+  const row = await getVisibleItemRow(env, id, user);
+
+  if (row.state !== "backlog" && row.state !== "now") {
+    throw invalidTransition("item is not in backlog or now");
+  }
+
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE items SET updated_at = ? WHERE id = ?").bind(now, id),
+    eventInsert(env, {
+      id: newId(),
+      item_id: id,
+      type: "reviewed",
+      actor: user.email,
+      at: now,
+      payload: { state: row.state },
+    }),
+  ]);
+
+  return c.json(await reload(env, id));
+}
+
+/** Starts (or restarts) a look's 15-minute clock (spec §7.2, R11 touch). */
+export async function start(c: AppContext): Promise<Response> {
+  const env = c.env;
+  const user = c.get("user");
+  const id = requiredParam(c, "id");
+  const row = await getVisibleItemRow(env, id, user);
+
+  if (row.state !== "now") throw invalidTransition("item is not in now");
+
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE items SET updated_at = ? WHERE id = ?").bind(now, id),
+    eventInsert(env, {
+      id: newId(),
+      item_id: id,
+      type: "started",
+      actor: user.email,
+      at: now,
+      payload: {},
+    }),
+  ]);
+
+  const item = await reload(env, id);
+  await attachNowMeta(env, [item], await staleDaysForAssignee(env, row.assignee));
+  return c.json(item);
+}
 
 export async function promote(c: AppContext): Promise<Response> {
   const env = c.env;
@@ -361,7 +452,17 @@ export async function complete(c: AppContext): Promise<Response> {
     : [];
   const spawnIds = spawnInputs.map(() => newId());
 
+  const repeat: RepeatInput | undefined = body.repeat;
+  if (
+    repeat !== undefined &&
+    (!Number.isInteger(repeat.after_days) || repeat.after_days < 1 || repeat.after_days > 365)
+  ) {
+    throw badRequest("repeat.after_days must be an integer between 1 and 365");
+  }
+  const repeatId = repeat ? newId() : null;
+
   const now = new Date().toISOString();
+  const repeatDueAt = repeat ? addDaysAsDate(now, repeat.after_days) : null;
   const minutesInNow = row.promoted_at
     ? Math.round((Date.parse(now) - Date.parse(row.promoted_at)) / 60000)
     : 0;
@@ -408,12 +509,41 @@ export async function complete(c: AppContext): Promise<Response> {
     );
   });
 
+  if (repeatId && repeatDueAt) {
+    statements.push(
+      insertRepeatedItem(env, row, {
+        id: repeatId,
+        dueAt: repeatDueAt,
+        spawnedFrom: id,
+        actor: user.email,
+        now,
+      }),
+    );
+    statements.push(
+      eventInsert(env, {
+        id: newId(),
+        item_id: repeatId,
+        type: "created",
+        actor: user.email,
+        at: now,
+        payload: { source: "repeat", due_at: repeatDueAt },
+      }),
+    );
+  }
+
   await env.DB.batch(statements);
 
   const item = await reload(env, id);
   const response: Record<string, unknown> = { ...item };
   if (spawnIds.length) {
     response.spawned = await Promise.all(spawnIds.map((sid) => reload(env, sid)));
+  }
+  if (repeatId) {
+    // The calendar write follows drop's rule, not create's (spec §7.2): a
+    // failure logs calendar_error and complete still returns 200.
+    const repeated = await reload(env, repeatId);
+    const result = await writeThroughCalendar(env, repeated, user.email, "put");
+    response.repeated = result.item;
   }
   return c.json(response);
 }

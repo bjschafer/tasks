@@ -3,7 +3,7 @@ import type { Item } from "../../shared/api";
 import { getItems } from "../api";
 import { ItemCard } from "../components/ItemCard";
 import { usePolling } from "../hooks";
-import { useRouter } from "../router";
+import { Link, useRouter } from "../router";
 
 /** The API returns done and dropped together (view=done, last 30 days). */
 type Filter = "all" | "done" | "dropped";
@@ -29,6 +29,9 @@ export function Done() {
     <div className="screen">
       <header className="screen-header">
         <h1>Done</h1>
+        <Link to="/patterns" className="patterns-link">
+          Patterns
+        </Link>
       </header>
       <p className="screen-caption">Finished and dropped items from the last 30 days.</p>
       <div className="chip-row">

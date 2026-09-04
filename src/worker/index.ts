@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { draftItems } from "./ai";
 import { authMiddleware } from "./auth";
 import type { AuthVars } from "./db";
+import { getDigest, runDigest } from "./digest";
 import { listEvents } from "./events";
 import { ApiError } from "./errors";
 import { createItem, getItem, listItems, patchItem } from "./items";
@@ -14,10 +15,12 @@ import {
   complete,
   demote,
   drop,
+  keep,
   markLook,
   promote,
   reassign,
   split,
+  start,
   unmarkLook,
 } from "./transitions";
 import { getMe, listUsers, patchMe } from "./users";
@@ -45,11 +48,14 @@ api.post("/items/:id/mark-look", markLook);
 api.post("/items/:id/unmark-look", unmarkLook);
 api.post("/items/:id/promote", promote);
 api.post("/items/:id/demote", demote);
+api.post("/items/:id/keep", keep);
+api.post("/items/:id/start", start);
 api.post("/items/:id/complete", complete);
 api.post("/items/:id/drop", drop);
 api.post("/items/:id/split", split);
 
 api.get("/review/next", reviewNext);
+api.get("/digest", getDigest);
 api.get("/events", listEvents);
 api.get("/stats", getStats);
 
@@ -74,4 +80,11 @@ app.onError((err, c) => {
   return c.json({ error: "internal", message: "internal server error" }, 500);
 });
 
-export default app;
+const handler: ExportedHandler<Env> = {
+  fetch: app.fetch,
+  scheduled(event, env, ctx) {
+    ctx.waitUntil(runDigest(env, ctx, new Date(event.scheduledTime)));
+  },
+};
+
+export default handler;

@@ -1112,3 +1112,109 @@ dialog.picker-dialog::backdrop {
   font-size: 0.8em;
   white-space: nowrap;
 }
+
+/* ---- Patterns ---- */
+
+/* Sits opposite "Done", where Backlog keeps its sort select. */
+.patterns-link {
+  font-size: 0.875em;
+  padding: 6px 10px;
+}
+
+.patterns-stats {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+}
+
+.stat-tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 1.375em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-label {
+  color: var(--text-dim);
+  font-size: 0.8em;
+}
+
+.patterns-facts {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 20px;
+  padding: 0;
+}
+
+.patterns-facts li {
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.patterns-subhead {
+  font-size: 1em;
+  color: var(--text-dim);
+  margin: 0 0 10px;
+}
+
+/* One hue for a single-series magnitude comparison (spec: five demote
+   reasons, ranked by count against each other, not by identity). */
+.patterns-bars {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.patterns-bar-row {
+  display: grid;
+  grid-template-columns: 100px 1fr 28px;
+  align-items: center;
+  gap: 10px;
+}
+
+.patterns-bar-label {
+  font-size: 0.8em;
+  color: var(--text-dim);
+}
+
+.patterns-bar-track {
+  height: 10px;
+  background: var(--surface-raised);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.patterns-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.patterns-bar-count {
+  text-align: right;
+  font-size: 0.8em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}

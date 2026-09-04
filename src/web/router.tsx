@@ -11,6 +11,7 @@ export type Route =
   | { name: "backlog" }
   | { name: "review" }
   | { name: "done" }
+  | { name: "patterns" }
   | { name: "item"; id: string }
   | { name: "add" }
   | { name: "inbox" }
@@ -22,6 +23,7 @@ function parse(pathname: string): Route {
   if (pathname === "/backlog") return { name: "backlog" };
   if (pathname === "/review") return { name: "review" };
   if (pathname === "/done") return { name: "done" };
+  if (pathname === "/patterns") return { name: "patterns" };
   if (pathname === "/add") return { name: "add" };
   if (pathname === "/inbox") return { name: "inbox" };
   if (pathname === "/help") return { name: "help" };
