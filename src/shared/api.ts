@@ -118,6 +118,8 @@ export interface CreateItemBody {
   due_at?: string | null;
   size?: Size | null;
   is_look?: boolean;
+  /** Opt the new item onto the shared calendar (R9). Needs due_at, else needs_due. */
+  calendar?: boolean;
   /** Who is capturing: defaults to 'web'. Service-token callers may say 'shortcut' or 'share'. */
   source?: CreateSource;
 }
@@ -339,6 +341,7 @@ export type ErrorCode =
   | "needs_size"
   | "needs_reason"
   | "needs_found"
+  | "needs_due"
   | "now_full"
   | "invalid_transition"
   | "forbidden_scope"

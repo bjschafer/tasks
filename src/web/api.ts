@@ -123,6 +123,14 @@ export function patchItem(id: string, body: PatchItemBody): Promise<Item> {
   });
 }
 
+export function addToCalendar(id: string): Promise<Item> {
+  return request<Item>(`/items/${encodeURIComponent(id)}/calendar`, { method: "POST" });
+}
+
+export function removeFromCalendar(id: string): Promise<Item> {
+  return request<Item>(`/items/${encodeURIComponent(id)}/calendar`, { method: "DELETE" });
+}
+
 export function claimItem(id: string): Promise<Item> {
   return request<Item>(`/items/${encodeURIComponent(id)}/claim`, { method: "POST" });
 }

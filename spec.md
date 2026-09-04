@@ -82,8 +82,8 @@ CREATE TABLE items (
   scope         TEXT NOT NULL CHECK (scope IN ('household','all')) DEFAULT 'household',
   is_look       INTEGER NOT NULL DEFAULT 0,
   size          TEXT CHECK (size IN ('15m','1h','half_day','multi_day')),
-  due_at        TEXT,                       -- ISO 8601; presence triggers calendar write-through
-  calendar_uid  TEXT,                       -- VEVENT UID on Fastmail
+  due_at        TEXT,                       -- ISO 8601; plain metadata, no calendar side effect
+  calendar_uid  TEXT,                       -- VEVENT UID on Fastmail; non-null means the item is on the calendar (R9)
   found         TEXT,                       -- set when a look is completed
   spawned_from  TEXT REFERENCES items(id),
   created_by    TEXT NOT NULL REFERENCES users(email),
@@ -121,21 +121,29 @@ States: `backlog` → `now` → `done`, with `dropped` reachable from `backlog` 
 
 Rules are enforced in the API. A client that violates one gets a `409` with a machine-readable code (§7.3). No rule is advisory.
 
-| #   | Rule                                            | Enforcement                                                                                                                                                                                  |
-| --- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | Capture always lands in `backlog`.              | `POST /items` ignores any `state` in the body.                                                                                                                                               |
-| R2  | Now requires a person.                          | `promote` rejects `assignee = 'anyone'` → `needs_claim`.                                                                                                                                     |
-| R3  | Now requires a size, unless the item is a look. | `promote` rejects `size IS NULL AND is_look = 0` → `needs_size`.                                                                                                                             |
-| R4  | Looks are always `size = '15m'`.                | `mark-look` sets size to `15m`; `PATCH` cannot change size on a look.                                                                                                                        |
-| R5  | Now is capped per person.                       | `promote` counts `state='now' AND assignee=X`; if `>= now_cap` → `now_full`, unless `swap_out` given.                                                                                        |
-| R6  | Demote requires a reason.                       | `demote` rejects missing/invalid `reason` → `needs_reason`.                                                                                                                                  |
-| R7  | Completing a look requires `found` text.        | `complete` on `is_look=1` rejects empty `found` → `needs_found`.                                                                                                                             |
-| R8  | Reassign lands in the target's backlog.         | `reassign` sets `state='backlog'` if it was `now`, with a `demote` event reason `reassigned`.                                                                                                |
-| R9  | Date-bound items are written to the calendar.   | Any create/patch that sets `due_at` creates/updates a VEVENT; clearing `due_at` deletes it.                                                                                                  |
-| R10 | Guests only touch `scope='all'`.                | All handlers filter by scope for `role='guest'`.                                                                                                                                             |
-| R11 | Now goes stale.                                 | A `now` item with no event for `prefs.now_stale_days` days (default 3, 1..30) is `stale`: `/review/next` returns it ahead of backlog items until it is kept, demoted, completed, or dropped. |
+| #   | Rule                                            | Enforcement                                                                                                                                                                                                                                                                         |
+| --- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | Capture always lands in `backlog`.              | `POST /items` ignores any `state` in the body.                                                                                                                                                                                                                                      |
+| R2  | Now requires a person.                          | `promote` rejects `assignee = 'anyone'` → `needs_claim`.                                                                                                                                                                                                                            |
+| R3  | Now requires a size, unless the item is a look. | `promote` rejects `size IS NULL AND is_look = 0` → `needs_size`.                                                                                                                                                                                                                    |
+| R4  | Looks are always `size = '15m'`.                | `mark-look` sets size to `15m`; `PATCH` cannot change size on a look.                                                                                                                                                                                                               |
+| R5  | Now is capped per person.                       | `promote` counts `state='now' AND assignee=X`; if `>= now_cap` → `now_full`, unless `swap_out` given.                                                                                                                                                                               |
+| R6  | Demote requires a reason.                       | `demote` rejects missing/invalid `reason` → `needs_reason`.                                                                                                                                                                                                                         |
+| R7  | Completing a look requires `found` text.        | `complete` on `is_look=1` rejects empty `found` → `needs_found`.                                                                                                                                                                                                                    |
+| R8  | Reassign lands in the target's backlog.         | `reassign` sets `state='backlog'` if it was `now`, with a `demote` event reason `reassigned`.                                                                                                                                                                                       |
+| R9  | The calendar is opt-in, per item.               | An item is on the calendar only while `calendar_uid` is set. `POST /items/:id/calendar` puts it there and needs a `due_at` (else `needs_due`); `DELETE /items/:id/calendar` takes it off. While it is on, changing `due_at` rewrites the VEVENT and clearing `due_at` takes it off. |
+| R10 | Guests only touch `scope='all'`.                | All handlers filter by scope for `role='guest'`.                                                                                                                                                                                                                                    |
+| R11 | Now goes stale.                                 | A `now` item with no event for `prefs.now_stale_days` days (default 3, 1..30) is `stale`: `/review/next` returns it ahead of backlog items until it is kept, demoted, completed, or dropped.                                                                                        |
 
 Demote reasons: `blocked`, `not_today`, `wrong_size`, `swapped`, `reassigned`.
+
+R9 used to read the other way: any `due_at` wrote a VEVENT. That made the
+household calendar a mirror of the task list, which is not what a calendar is
+for, and it put the biggest side effect on the dumbest input path, since
+capture (§9) takes a `due_at` and nothing else. `due_at` now earns its keep
+elsewhere anyway: the backlog's "due soonest" sort, the daily digest (§15), and
+the date complete-and-repeat sets on the next copy. Putting something in front
+of the whole household is a separate decision, so it takes a separate gesture.
 
 R11 exists because being in Now is a promise, not progress. An item that sits
 there untouched is not "in progress"; it is a decision nobody has made yet.
@@ -189,8 +197,10 @@ PATCH /me
 
 POST  /items
       Headers: Idempotency-Key (optional; 24h dedupe)
-      {title, note?, assignee?, scope?, due_at?, size?, is_look?}
+      {title, note?, assignee?, scope?, due_at?, size?, is_look?, calendar?}
       → 201 item                         (state forced to 'backlog')
+      calendar: true opts the new item onto the calendar (R9); it needs a
+      due_at, else needs_due. Capture clients leave it off.
 
 GET   /items?view=now|backlog|looks|done&assignee=me|<email>|anyone&since=<ts>
       → {items: [...]}
@@ -229,11 +239,14 @@ POST  /items/:id/complete   {found?, spawn?: {title, size, note?} | [...],
                                          original, spawned_from=:id,
                                          created{source:'repeat'}, and
                                          due_at = today + after_days as an
-                                         all-day date, so R9 puts it on the
-                                         calendar. Its calendar write follows
-                                         drop's rule, not create's: a failure
-                                         logs calendar_error on the new item
-                                         and the completion still returns 200.
+                                         all-day date. The copy inherits the
+                                         original's calendar membership (R9):
+                                         it is put on the calendar only if the
+                                         completed item was on it. That write
+                                         follows drop's rule, not create's: a
+                                         failure logs calendar_error on the new
+                                         item and the completion still returns
+                                         200.
                                          → item + {spawned?, repeated?}
 POST  /items/:id/drop       {reason?}
 POST  /items/:id/split      {items: [{title, size, note?}, ...]}  1..20 items
@@ -241,6 +254,11 @@ POST  /items/:id/split      {items: [{title, size, note?}, ...]}  1..20 items
                                          each child gets spawned_from=:id,
                                          state backlog, assignee/scope inherited
                                          → {item: original, items: [...children]}
+
+POST   /items/:id/calendar               puts the item on the shared calendar
+                                         (R9); needs due_at, else needs_due.
+                                         Already on: rewrites the VEVENT.
+DELETE /items/:id/calendar               takes it off; no-op if it was not on
 
 POST  /ai/draft-items       {purpose: 'look_followups' | 'split', text, context?}
                                          proposes items; writes nothing
@@ -283,7 +301,9 @@ All transitions return the updated item. `promote` additionally returns `{item, 
 { "error": "now_full", "message": "Now is full (5/5).", "now": [ ...items ] }
 ```
 
-Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `now_full`, `invalid_transition`, `forbidden_scope`, `not_found`, `calendar_failed`, `ai_failed`.
+Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `needs_due`, `now_full`, `invalid_transition`, `forbidden_scope`, `not_found`, `calendar_failed`, `ai_failed`.
+
+`needs_due` (409) is returned when something is asked onto the calendar without a `due_at`. There is no VEVENT to write without a date.
 
 `calendar_failed` is returned only when the item write succeeded but the calendar write did not; the item is saved with `calendar_uid = NULL` and a `calendar_error` event. The client should surface it but not block.
 
@@ -292,9 +312,10 @@ Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `now_full`, `
 ## 8. Calendar write-through (Fastmail CalDAV)
 
 - Secrets: `FASTMAIL_USER`, `FASTMAIL_APP_PASSWORD`, `FASTMAIL_CALENDAR_URL` (the shared household calendar's collection URL).
-- On `due_at` set: `PUT` a VEVENT to `<collection>/<item.id>.ics` with `UID = item.id`, `SUMMARY = title`, `DESCRIPTION = note + "\n\n" + item URL`. All-day if `due_at` has no time component; otherwise a 30-minute event.
-- On `due_at` change: same `PUT` (overwrite).
-- On `due_at` cleared, or item dropped: `DELETE`.
+- Nothing here happens on its own. A write is triggered only by `POST /items/:id/calendar`, by `POST /items` with `calendar: true`, or by a later change to an item that is already on the calendar (R9).
+- On add: `PUT` a VEVENT to `<collection>/<item.id>.ics` with `UID = item.id`, `SUMMARY = title`, `DESCRIPTION = note + "\n\n" + item URL`. All-day if `due_at` has no time component; otherwise a 30-minute event. `calendar_uid` is set only when the `PUT` succeeds, so a failed add leaves the item honestly off the calendar and the client can retry.
+- On `due_at` change while on the calendar: same `PUT` (overwrite).
+- On remove, `due_at` cleared, or item dropped or split: `DELETE`.
 - On complete: leave the event in place (history).
 - One-way only. Never read the calendar.
 - Do the CalDAV call after the D1 write, inside `ctx.waitUntil` is **not** acceptable for v1 — do it synchronously so the client learns about failure. Revisit if latency is a problem.
@@ -320,6 +341,13 @@ One PWA served by the Worker. Per-user prefs from `/me` drive layout.
 5. **Patterns** — renders `/stats` in plain language: the counts, median time in Now, cap hit rate, demote reasons as a bar list, look conversion, backlog age; 7 and 30 day windows; per-person for members. Text and CSS bars, no chart library. This is the only place the event log is read back, and the reason it is kept.
 6. **Inbox** — see §14.5. Also hosts the digest setting (§15).
 7. **Add**, **Help**, and the item detail.
+
+On the calendar: the item detail sits next to the due date editor as a single
+"on the household calendar" toggle, calling `POST`/`DELETE /items/:id/calendar`.
+It is disabled with a line of explanation until the item has a date, and it
+says so plainly when the calendar write fails, because a failure means the
+event is not there. A card for an item that is on the calendar carries a small
+marker; a date alone gets none.
 
 Complete-and-repeat: the complete dialog offers "do this again in" with a few presets (1 day, 3 days, a week, 2 weeks, a month) and a custom number of days; on confirm it sends `repeat`.
 
@@ -350,7 +378,9 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - Promoting a sixth item returns `now_full` with the five current items; promoting with `swap_out` succeeds and logs a `demoted{reason:'swapped'}` event on the swapped item.
 - Promoting an unsized non-look returns `needs_size`; marking it a look then promoting succeeds.
 - Completing a look without `found` returns `needs_found`; with `found` and `spawn` creates a linked backlog item.
-- Setting `due_at` on an item creates a VEVENT visible on Jackie's phone within one sync; clearing it deletes the event.
+- Setting `due_at` on an item writes nothing to the calendar. `POST /items/:id/calendar` on it creates a VEVENT visible on Jackie's phone within one sync; changing `due_at` afterwards moves that event; clearing `due_at`, or `DELETE /items/:id/calendar`, deletes it and leaves `calendar_uid` NULL.
+- `POST /items/:id/calendar` on an item with no `due_at` returns `needs_due` and writes nothing.
+- Completing with `repeat` puts the copy on the calendar only if the completed item was on it.
 - Housemate login via one-time PIN sees only `scope='all'` items and cannot see `/stats` per-user breakdown for others.
 - `/stats` returns non-null numbers after ten transitions.
 - A Now item with no event for `now_stale_days` days is returned by `/review/next` before any backlog item and carries `stale: true`; `POST /keep` on it makes `/review/next` move on.
@@ -374,8 +404,9 @@ specified and built separately.
 3. **Recurring nudge.** A daily digest. Needs a clock and a per-user hour.
    Specified in §15.
 
-For a dated item the calendar already nags: a `VALARM` on the existing VEVENT
-costs nothing. The gap phase 3 fills is undated items.
+For the few items deliberately put on the calendar (R9) a `VALARM` on the
+existing VEVENT costs nothing. The gap phase 3 fills is everything else, which
+is now most things.
 
 ### 14.1 The read model is derived, not stored
 

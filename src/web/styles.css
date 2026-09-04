@@ -312,6 +312,15 @@ button:disabled {
   color: var(--danger-text);
 }
 
+/* Rare by design (R9), so it can afford to be the one outlined badge that
+   uses the accent. */
+.badge-calendar {
+  background: none;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-weight: 500;
+}
+
 /* Ownership at a glance: mine is striped in the accent, unclaimed is amber and dashed. */
 .item-card.assignee-me {
   border-left: 4px solid var(--accent);
@@ -531,6 +540,21 @@ textarea {
   color: var(--text-dim);
   font-size: 0.9em;
   padding: 0 4px;
+}
+
+/* Sits inside the due fieldset but acts on its own: the checkbox posts
+   immediately rather than waiting for Save. */
+.calendar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.calendar-error {
+  color: var(--danger);
+  font-size: 0.85em;
 }
 
 .spawn-fields {

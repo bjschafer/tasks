@@ -59,6 +59,7 @@ export function ItemCard({ item, actions, selected, focused, showStale, extra }:
               {due.text}
             </span>
           )}
+          {item.calendar_uid && <span className="badge badge-calendar">Calendar</span>}
           <span className="item-size">{sizeLabel(item.size)}</span>
           {me.role === "member" && item.scope === "all" && <span className="badge">Shared</span>}
           <span className="item-age">

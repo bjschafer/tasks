@@ -539,11 +539,16 @@ export async function complete(c: AppContext): Promise<Response> {
     response.spawned = await Promise.all(spawnIds.map((sid) => reload(env, sid)));
   }
   if (repeatId) {
-    // The calendar write follows drop's rule, not create's (spec §7.2): a
-    // failure logs calendar_error and complete still returns 200.
+    // R9: the copy goes on the calendar only if the completed item was on it.
+    // That write follows drop's rule, not create's (spec §7.2): a failure logs
+    // calendar_error and complete still returns 200.
     const repeated = await reload(env, repeatId);
-    const result = await writeThroughCalendar(env, repeated, user.email, "put");
-    response.repeated = result.item;
+    if (row.calendar_uid) {
+      const result = await writeThroughCalendar(env, repeated, user.email, "put");
+      response.repeated = result.item;
+    } else {
+      response.repeated = repeated;
+    }
   }
   return c.json(response);
 }

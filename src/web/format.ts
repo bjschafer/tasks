@@ -149,6 +149,7 @@ const ERROR_MESSAGES: Record<ErrorCode, string> = {
   needs_size: "This item needs a size before it can go to Now.",
   needs_reason: "Pick a reason to continue.",
   needs_found: "Say what you found before completing a look.",
+  needs_due: "Give this item a date before putting it on the calendar.",
   now_full: "Now is full.",
   invalid_transition: "That action is not allowed for this item right now.",
   forbidden_scope: "You do not have access to that item.",

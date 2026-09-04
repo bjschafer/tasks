@@ -5,7 +5,14 @@ import type { AuthVars } from "./db";
 import { getDigest, runDigest } from "./digest";
 import { listEvents } from "./events";
 import { ApiError } from "./errors";
-import { createItem, getItem, listItems, patchItem } from "./items";
+import {
+  addToCalendar,
+  createItem,
+  getItem,
+  listItems,
+  patchItem,
+  removeFromCalendar,
+} from "./items";
 import { listNotifications, markNotificationsSeen } from "./notifications";
 import { getPushKey, subscribe, unsubscribe } from "./push";
 import { reviewNext } from "./review";
@@ -53,6 +60,8 @@ api.post("/items/:id/start", start);
 api.post("/items/:id/complete", complete);
 api.post("/items/:id/drop", drop);
 api.post("/items/:id/split", split);
+api.post("/items/:id/calendar", addToCalendar);
+api.delete("/items/:id/calendar", removeFromCalendar);
 
 api.get("/review/next", reviewNext);
 api.get("/digest", getDigest);

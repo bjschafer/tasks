@@ -37,6 +37,12 @@ export function unauthorized(message = "unauthorized"): ApiError {
   return new ApiError(401, "unauthorized", message);
 }
 
+export function needsDue(
+  message = "the item needs a due date before it can go on the calendar",
+): ApiError {
+  return new ApiError(409, "needs_due", message);
+}
+
 export function invalidTransition(message: string): ApiError {
   return new ApiError(409, "invalid_transition", message);
 }

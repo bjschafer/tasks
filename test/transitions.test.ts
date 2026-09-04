@@ -266,7 +266,8 @@ describe("complete", () => {
     expect(repeated?.spawned_from).toBe(item.id);
     expect(repeated?.state).toBe("backlog");
     expect(repeated?.due_at).toBe(expectedDueAt);
-    expect(repeated?.calendar_uid).toBe(repeated?.id);
+    // R9: the original was not on the calendar, so neither is the copy.
+    expect(repeated?.calendar_uid).toBeNull();
 
     const events = await eventsFor(repeated?.id as string);
     const created = events.find((e) => e.type === "created");
@@ -293,9 +294,23 @@ describe("complete", () => {
     expect(res2.status).toBe(400);
   });
 
+  it("the repeat inherits the original's calendar membership (R9)", async () => {
+    const item = await createItem({ size: "1h", due_at: "2026-09-10", calendar: true });
+    expect(item.calendar_uid).toBe(item.id);
+
+    const res = await api(
+      "POST",
+      `/items/${item.id}/complete`,
+      { repeat: { after_days: 7 } },
+      await as(BRAXTON),
+    );
+    const body = (await res.json()) as CompleteResponse;
+    expect(body.repeated?.calendar_uid).toBe(body.repeated?.id);
+  });
+
   it("a failed calendar write for the repeat still returns 200 (drop's rule)", async () => {
+    const item = await createItem({ size: "1h", due_at: "2026-09-10", calendar: true });
     setCalendarResponseStatus(500);
-    const item = await createItem({ size: "1h" });
     const res = await api(
       "POST",
       `/items/${item.id}/complete`,

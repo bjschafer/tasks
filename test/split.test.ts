@@ -126,8 +126,8 @@ describe("split", () => {
     expect(res.status).toBe(200);
   });
 
-  it("deletes the calendar event when the original had a due_at", async () => {
-    const item = await createItem({ due_at: "2026-09-10" });
+  it("deletes the calendar event when the original was on the calendar", async () => {
+    const item = await createItem({ due_at: "2026-09-10", calendar: true });
     calendarCalls.length = 0;
     const res = await api(
       "POST",

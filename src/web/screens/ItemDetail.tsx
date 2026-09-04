@@ -10,7 +10,16 @@ import type {
 } from "../../shared/api";
 import { ANYONE, SIZES } from "../../shared/api";
 import { useApp } from "../App";
-import { completeItem, demoteItem, dropItem, getItem, patchItem } from "../api";
+import {
+  ApiRequestError,
+  addToCalendar,
+  completeItem,
+  demoteItem,
+  dropItem,
+  getItem,
+  patchItem,
+  removeFromCalendar,
+} from "../api";
 import { CompleteDialog } from "../components/CompleteDialog";
 import { DropDialog } from "../components/DropDialog";
 import { ReasonPicker } from "../components/ReasonPicker";
@@ -70,6 +79,8 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
   const [completing, setCompleting] = useState(false);
   const [demoting, setDemoting] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const [calendarBusy, setCalendarBusy] = useState(false);
+  const [calendarError, setCalendarError] = useState("");
 
   const load = useCallback(() => {
     getItem(id)
@@ -90,6 +101,33 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
   useEffect(() => {
     load();
   }, [load]);
+
+  // R9: the calendar is opt-in and acts on the saved item, not the form, so
+  // it reads the persisted due date rather than whatever is typed.
+  const onCalendar = detail?.calendar_uid !== null && detail?.calendar_uid !== undefined;
+  const canGoOnCalendar = Boolean(detail?.due_at);
+
+  const toggleCalendar = async () => {
+    if (!detail) return;
+    setCalendarBusy(true);
+    setCalendarError("");
+    try {
+      await (onCalendar ? removeFromCalendar(id) : addToCalendar(id));
+      load();
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "calendar_failed") {
+        setCalendarError(
+          onCalendar
+            ? "The calendar would not remove it, so the event is still there."
+            : "The calendar would not take it, so it is not on there. Try again.",
+        );
+      } else {
+        reportError(err);
+      }
+    } finally {
+      setCalendarBusy(false);
+    }
+  };
 
   const savedDue = splitDueAt(detail?.due_at ?? null);
   const dirty =
@@ -295,6 +333,23 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
               <input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
             </label>
           )}
+          <div className="calendar-row">
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={onCalendar}
+                disabled={!canGoOnCalendar || calendarBusy}
+                onChange={toggleCalendar}
+              />
+              On the household calendar
+            </label>
+            <p className="picker-hint">
+              {canGoOnCalendar
+                ? "Most items do not need to be here. Put it on the calendar when someone else needs to see it."
+                : "Save a date first, then this can go on the calendar."}
+            </p>
+            {calendarError && <p className="calendar-error">{calendarError}</p>}
+          </div>
         </fieldset>
         {me.role === "member" && (
           <label className="checkbox-row">

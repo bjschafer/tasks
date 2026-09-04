@@ -118,14 +118,21 @@ export function Help() {
       <section>
         <h2>Due dates and the calendar</h2>
         <p>
-          Give an item a due date and it appears on the shared calendar automatically. Change or
-          clear the date and the calendar follows. Dropping the item removes the event. Completing
-          it leaves the event in place. Nothing is ever read back from the calendar, so edit dates
-          here, not there.
+          A due date is just a date. It sorts the backlog and shows up in the daily digest, and it
+          does nothing to the shared calendar on its own.
+        </p>
+        <p>
+          The calendar is for the few things the whole household needs to see at a time. Open an
+          item, give it a date, and tick <strong>On the household calendar</strong> to put it there.
+          After that the event follows the item: move the date and it moves, clear the date or
+          untick the box and it goes away, and dropping the item removes it. Completing leaves the
+          event in place. Nothing is ever read back from the calendar, so edit dates here, not
+          there. A card that is on the calendar says so.
         </p>
         <p>
           <strong>Do this again</strong> when completing an item creates a copy, due however many
-          days out you choose, and it lands on the calendar the same way any dated item does.
+          days out you choose. The copy goes on the calendar only if the item you just completed was
+          on it.
         </p>
       </section>
 

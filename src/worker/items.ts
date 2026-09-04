@@ -20,7 +20,7 @@ import {
   parseJsonBody,
   requiredParam,
 } from "./db";
-import { ApiError, badRequest, notFound } from "./errors";
+import { ApiError, badRequest, invalidTransition, needsDue, notFound } from "./errors";
 import { newId } from "./ids";
 import { notifyTargets } from "./notifications";
 import { attachNowMeta, staleDaysFor } from "./now-meta";
@@ -55,6 +55,35 @@ async function syncCalendar(
   return result.item;
 }
 
+/** R9: put an item on the shared calendar. The VEVENT needs a date, and an
+ * item nobody is going to do does not belong on it. */
+export async function addToCalendar(c: AppContext): Promise<Response> {
+  const env = c.env;
+  const user = c.get("user");
+  const id = requiredParam(c, "id");
+  const row = await getVisibleItemRow(env, id, user);
+
+  if (row.state !== "backlog" && row.state !== "now") {
+    throw invalidTransition("item is not in backlog or now");
+  }
+  if (!row.due_at) throw needsDue();
+
+  return c.json(await syncCalendar(env, mapItem(row), user.email, "put"));
+}
+
+/** R9: take an item off the calendar. A no-op if it was never on one. */
+export async function removeFromCalendar(c: AppContext): Promise<Response> {
+  const env = c.env;
+  const user = c.get("user");
+  const id = requiredParam(c, "id");
+  const row = await getVisibleItemRow(env, id, user);
+
+  const item = mapItem(row);
+  if (!item.calendar_uid) return c.json(item);
+
+  return c.json(await syncCalendar(env, item, user.email, "delete"));
+}
+
 export async function createItem(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
@@ -85,6 +114,11 @@ export async function createItem(c: AppContext): Promise<Response> {
     if (!isValidDueAt(body.due_at)) throw badRequest("invalid due_at");
     dueAt = body.due_at;
   }
+
+  // R9: the calendar is opt-in. Checked before the insert so a create that
+  // cannot go on the calendar writes nothing at all.
+  const onCalendar = body.calendar === true;
+  if (onCalendar && !dueAt) throw needsDue();
 
   const assignee =
     typeof body.assignee === "string" && body.assignee.trim()
@@ -178,7 +212,7 @@ export async function createItem(c: AppContext): Promise<Response> {
     });
   }
 
-  if (dueAt) {
+  if (onCalendar) {
     item = await syncCalendar(env, item, user.email, "put");
   }
 
@@ -390,7 +424,9 @@ export async function patchItem(c: AppContext): Promise<Response> {
   if (!updated) throw notFound();
   let item = mapItem(updated);
 
-  if (changed.includes("due_at")) {
+  // R9: a date change only reaches the calendar for an item already on it.
+  // Clearing the date takes it off, since there is no VEVENT without one.
+  if (changed.includes("due_at") && row.calendar_uid) {
     item = await syncCalendar(env, item, user.email, newDueAt ? "put" : "delete");
   }
 

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { Size } from "../../shared/api";
 import { ANYONE, SIZES } from "../../shared/api";
 import { useApp } from "../App";
-import { createItem } from "../api";
+import { ApiRequestError, createItem } from "../api";
 import { sizeLabel } from "../format";
 import { useRouter } from "../router";
 
@@ -20,6 +20,7 @@ export function QuickAdd() {
   const [size, setSize] = useState<Size | "">("");
   const [dueDate, setDueDate] = useState("");
   const [shared, setShared] = useState(false);
+  const [onCalendar, setOnCalendar] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [viaShare] = useState(() => {
@@ -44,6 +45,7 @@ export function QuickAdd() {
     setSize("");
     setDueDate("");
     setShared(false);
+    setOnCalendar(false);
     setSubmitted(false);
   };
 
@@ -57,12 +59,16 @@ export function QuickAdd() {
         assignee,
         size: size === "" ? null : size,
         due_at: dueDate || undefined,
+        calendar: dueDate ? onCalendar : undefined,
         scope: shared ? "all" : "household",
         source: viaShare ? "share" : "web",
       });
       setSubmitted(true);
     } catch (err) {
       reportError(err);
+      // calendar_failed means the item was created and only the calendar write
+      // missed (spec §7.3), so the capture itself is done.
+      if (err instanceof ApiRequestError && err.code === "calendar_failed") setSubmitted(true);
     } finally {
       setSubmitting(false);
     }
@@ -128,6 +134,16 @@ export function QuickAdd() {
           Due date
           <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </label>
+        {dueDate && (
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={onCalendar}
+              onChange={(e) => setOnCalendar(e.target.checked)}
+            />
+            Also put it on the household calendar
+          </label>
+        )}
         {me.role === "member" && (
           <label className="checkbox-row">
             <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
