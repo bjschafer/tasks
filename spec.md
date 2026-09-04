@@ -16,7 +16,7 @@ Shared household task backend with a strict process model, hosted on Cloudflare 
 **Non-goals (v1)**
 
 - Projects, areas, priorities, tags, subtasks, notes beyond a single free-text field.
-- Habit tracking, recurrence.
+- Habit tracking. Recurrence beyond "do this again in N days" on complete (§7.2).
 - Reading back from the calendar.
 - Realtime sync (polling is fine).
 - Mobile-native apps. Frontends are PWAs.
@@ -42,7 +42,7 @@ Android share ─┤  (Access service token)
    Pages: frontend(s), one per person if/when they diverge
 ```
 
-- **Hosting:** one Worker for the API, one D1 database, one or more Pages projects for frontends. Custom domain in the existing Cloudflare zone.
+- **Hosting:** one Worker serving both the API (`/api/v1`) and the PWA as static assets, one D1 database. Custom domain in the existing Cloudflare zone. (The diagram's separate Pages project was the original plan; a second frontend would still be a second assets build against the same API.)
 - **Auth:** Cloudflare Access application covering the API and frontend hostnames. Identity providers: Authentik (generic OIDC) and one-time PIN. Access policy: allow-list of three emails. The Worker validates `Cf-Access-Jwt-Assertion` against the team's public keys on every request. The `email` claim is the user identity. The Worker never contacts Authentik.
 - **Service auth:** Access service tokens for capture clients (Shortcut, Android share target). Service-token requests carry no email; the client sends `X-Actor: <email>` and the Worker verifies that the actor is a known user. Service tokens may only call `POST /items`.
 - **Sessions:** Access session duration set long (e.g. 30 days) so an Authentik outage during an existing session is not noticed.
@@ -121,39 +121,51 @@ States: `backlog` → `now` → `done`, with `dropped` reachable from `backlog` 
 
 Rules are enforced in the API. A client that violates one gets a `409` with a machine-readable code (§7.3). No rule is advisory.
 
-| #   | Rule                                            | Enforcement                                                                                           |
-| --- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| R1  | Capture always lands in `backlog`.              | `POST /items` ignores any `state` in the body.                                                        |
-| R2  | Now requires a person.                          | `promote` rejects `assignee = 'anyone'` → `needs_claim`.                                              |
-| R3  | Now requires a size, unless the item is a look. | `promote` rejects `size IS NULL AND is_look = 0` → `needs_size`.                                      |
-| R4  | Looks are always `size = '15m'`.                | `mark-look` sets size to `15m`; `PATCH` cannot change size on a look.                                 |
-| R5  | Now is capped per person.                       | `promote` counts `state='now' AND assignee=X`; if `>= now_cap` → `now_full`, unless `swap_out` given. |
-| R6  | Demote requires a reason.                       | `demote` rejects missing/invalid `reason` → `needs_reason`.                                           |
-| R7  | Completing a look requires `found` text.        | `complete` on `is_look=1` rejects empty `found` → `needs_found`.                                      |
-| R8  | Reassign lands in the target's backlog.         | `reassign` sets `state='backlog'` if it was `now`, with a `demote` event reason `reassigned`.         |
-| R9  | Date-bound items are written to the calendar.   | Any create/patch that sets `due_at` creates/updates a VEVENT; clearing `due_at` deletes it.           |
-| R10 | Guests only touch `scope='all'`.                | All handlers filter by scope for `role='guest'`.                                                      |
+| #   | Rule                                            | Enforcement                                                                                                                                                                                  |
+| --- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | Capture always lands in `backlog`.              | `POST /items` ignores any `state` in the body.                                                                                                                                               |
+| R2  | Now requires a person.                          | `promote` rejects `assignee = 'anyone'` → `needs_claim`.                                                                                                                                     |
+| R3  | Now requires a size, unless the item is a look. | `promote` rejects `size IS NULL AND is_look = 0` → `needs_size`.                                                                                                                             |
+| R4  | Looks are always `size = '15m'`.                | `mark-look` sets size to `15m`; `PATCH` cannot change size on a look.                                                                                                                        |
+| R5  | Now is capped per person.                       | `promote` counts `state='now' AND assignee=X`; if `>= now_cap` → `now_full`, unless `swap_out` given.                                                                                        |
+| R6  | Demote requires a reason.                       | `demote` rejects missing/invalid `reason` → `needs_reason`.                                                                                                                                  |
+| R7  | Completing a look requires `found` text.        | `complete` on `is_look=1` rejects empty `found` → `needs_found`.                                                                                                                             |
+| R8  | Reassign lands in the target's backlog.         | `reassign` sets `state='backlog'` if it was `now`, with a `demote` event reason `reassigned`.                                                                                                |
+| R9  | Date-bound items are written to the calendar.   | Any create/patch that sets `due_at` creates/updates a VEVENT; clearing `due_at` deletes it.                                                                                                  |
+| R10 | Guests only touch `scope='all'`.                | All handlers filter by scope for `role='guest'`.                                                                                                                                             |
+| R11 | Now goes stale.                                 | A `now` item with no event for `prefs.now_stale_days` days (default 3, 1..30) is `stale`: `/review/next` returns it ahead of backlog items until it is kept, demoted, completed, or dropped. |
 
 Demote reasons: `blocked`, `not_today`, `wrong_size`, `swapped`, `reassigned`.
+
+R11 exists because being in Now is a promise, not progress. An item that sits
+there untouched is not "in progress"; it is a decision nobody has made yet.
+Surfacing it in Review turns the quiet guilt into one of the same five
+choices as any other item, and records which one.
 
 ## 6. Event types
 
 Written on every transition. `payload` fields listed per type.
 
-| type                                    | payload                                         |
-| --------------------------------------- | ----------------------------------------------- |
-| `created`                               | `{source: 'web'                                 | 'shortcut' | 'share' | 'spawn' | 'split', due_at?, assignee?}` |
-| `edited`                                | `{changed: [field,...]}`                        |
-| `claimed`                               | `{from: 'anyone'}`                              |
-| `reassigned`                            | `{from, to}`                                    |
-| `marked_look` / `unmarked_look`         | `{}`                                            |
-| `promoted`                              | `{swap_out?: item_id}`                          |
-| `demoted`                               | `{reason}`                                      |
-| `completed`                             | `{found?, spawned?: item_id[], minutes_in_now}` |
-| `dropped`                               | `{reason?, into?: item_id[]}`                   |
-| `calendar_written` / `calendar_deleted` | `{uid}`                                         |
-| `calendar_error`                        | `{message}`                                     |
+| type                                    | payload                                          |
+| --------------------------------------- | ------------------------------------------------ |
+| `created`                               | `{source: 'web'                                  | 'shortcut' | 'share' | 'spawn' | 'split', due_at?, assignee?}` |
+| `edited`                                | `{changed: [field,...]}`                         |
+| `claimed`                               | `{from: 'anyone'}`                               |
+| `reassigned`                            | `{from, to}`                                     |
+| `marked_look` / `unmarked_look`         | `{}`                                             |
+| `promoted`                              | `{swap_out?: item_id}`                           |
+| `demoted`                               | `{reason}`                                       |
+| `completed`                             | `{found?, spawned?: item_id[], minutes_in_now}`  |
+| `dropped`                               | `{reason?, into?: item_id[]}`                    |
+| `calendar_written` / `calendar_deleted` | `{uid}`                                          |
+| `calendar_error`                        | `{message}`                                      |
+| `promote_rejected`                      | `{code}` (the 409 code; feeds `cap_hit_rate`)    |
+| `reviewed`                              | `{state}` (`backlog` or `now` at the time)       |
+| `started`                               | `{}` (a Now item's clock was started; R11 touch) |
 
+`reviewed` and `started` change no state. They exist so that "I looked at
+this and decided to keep it" and "I began" both count as touching the item,
+which is what R11 and `/review/next` measure.
 `created.assignee` is written only when the item was captured for someone other than the actor. It records who the item was _for at the time_, which is what §14 reads; the `items.assignee` column has since moved on.
 
 ## 7. API
@@ -182,7 +194,9 @@ POST  /items
 
 GET   /items?view=now|backlog|looks|done&assignee=me|<email>|anyone&since=<ts>
       → {items: [...]}
-      view=now      state='now', assignee=me unless overridden
+      view=now      state='now', assignee=me unless overridden; each item
+                    carries touched_at, stale (R11) and started_at, derived
+                    from item_events
       view=backlog  state='backlog', ordered by created_at asc (oldest first)
       view=looks    is_look=1 AND state IN ('backlog','now')
       view=done     state IN ('done','dropped'), last 30 days
@@ -200,9 +214,27 @@ POST  /items/:id/mark-look               sets is_look=1, size='15m'
 POST  /items/:id/unmark-look             sets is_look=0, size=NULL
 POST  /items/:id/promote    {swap_out?}  rules R2, R3, R5
 POST  /items/:id/demote     {reason}     rule R6
-POST  /items/:id/complete   {found?, spawn?: {title, size, note?} | [...]}
+POST  /items/:id/keep                    backlog or now: writes `reviewed`,
+                                         changes nothing else (R11 touch)
+POST  /items/:id/start                   now only: writes `started` (the look
+                                         timer's clock); a second start
+                                         restarts it
+POST  /items/:id/complete   {found?, spawn?: {title, size, note?} | [...],
+                             repeat?: {after_days}}
                                          rule R7; spawn creates backlog item(s)
-                                         with spawned_from=:id, assignee=actor
+                                         with spawned_from=:id, assignee=actor.
+                                         repeat (1..365 days) creates one more
+                                         backlog item: same title, note, size,
+                                         is_look, assignee and scope as the
+                                         original, spawned_from=:id,
+                                         created{source:'repeat'}, and
+                                         due_at = today + after_days as an
+                                         all-day date, so R9 puts it on the
+                                         calendar. Its calendar write follows
+                                         drop's rule, not create's: a failure
+                                         logs calendar_error on the new item
+                                         and the completion still returns 200.
+                                         → item + {spawned?, repeated?}
 POST  /items/:id/drop       {reason?}
 POST  /items/:id/split      {items: [{title, size, note?}, ...]}  1..20 items
                                          original -> dropped (reason 'split');
@@ -215,8 +247,17 @@ POST  /ai/draft-items       {purpose: 'look_followups' | 'split', text, context?
                                          → {items: [{title, note, size}], model}
 
 GET   /review/next?assignee=me|anyone
-      → oldest backlog item for that assignee not touched in the last 7 days,
-        or null. "Touched" = any event.
+      → the next item that needs a decision, or null, plus `remaining`:
+        first any stale Now item (R11; assignee=me only, since Now has an
+        owner), oldest promoted first, then backlog items for that assignee
+        not touched in the last 7 days, oldest first. "Touched" = any event,
+        including `reviewed`. The item carries the same derived fields as
+        view=now.
+
+GET   /digest
+      → {body}                           what the daily digest (§15) would say
+                                         right now for the actor; body is null
+                                         when there is nothing to say
 
 GET   /events?item=<id>|since=<ts>&limit=200
       → {events: [...]}
@@ -228,6 +269,8 @@ GET   /stats?days=30
           demote_reasons: {blocked, not_today, wrong_size, swapped, reassigned},
           look_conversion_rate,    -- looks completed with spawn / looks completed
           median_minutes_in_now,
+          counts: {completed, dropped, promoted, demoted, reviewed,
+                   looks_completed},   -- plain event tallies in the window
           per_user: {...same, keyed by email}
         }
 ```
@@ -268,11 +311,17 @@ Capture stays dumb on purpose: no sizing, no splitting, no AI at the point of ca
 
 ## 10. Frontend v1
 
-One Pages project, one PWA, three screens. Per-user prefs from `/me` drive layout.
+One PWA served by the Worker. Per-user prefs from `/me` drive layout.
 
-1. **Now** — the actor's Now items (cap shown as `n/5`). Looks are visually distinct and show the 15-minute rule inline. Actions: complete, demote (reason picker), open.
+1. **Now** — the actor's Now items (cap shown as `n/5`), oldest promotion first. Each card says how long it has been in Now, and a stale one (R11) says so and links to Review. Looks are visually distinct and show the 15-minute rule inline; a look in Now has a **Start** button that calls `/start` and then shows a live 15-minute countdown from `started_at`, and when it runs out the card says so and leads to Complete. One item can be pinned as the thing being done right now (`prefs.focus_item`); it renders first, in its own slot, and the pin clears itself when the item leaves Now. Tapping the cap badge opens the Now settings: `now_cap` and `now_stale_days`. Actions: complete, demote (reason picker), start (looks), focus, open.
 2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's. A sort control offers oldest first (the default), newest first, due soonest, and quickest first; undated and unsized items sort last, and age is always the tiebreak. The choice is stored as `prefs.backlog_sort` so it follows the person between devices. Ordering is a display choice the screen makes over the whole view the API returned, not a rule the API enforces. Actions: promote (size picker if unsized; swap dialog on `now_full`), mark-look, claim, reassign, drop.
-3. **Review** — calls `/review/next` in a loop. One item on screen. Five buttons: keep / promote / look / split / drop. Shows count remaining.
+3. **Review** — calls `/review/next` in a loop. One item on screen. Shows count remaining and a Mine / Anyone chip. For a backlog item, five buttons: keep / promote / look / split / drop; keep calls `/keep`. For a stale Now item (R11) the card says how long it has sat in Now and the buttons are: still on it (`/keep`) / demote (reason picker) / look / split / drop.
+4. **Done** — completed and dropped items, last 30 days, with a link to **Patterns**.
+5. **Patterns** — renders `/stats` in plain language: the counts, median time in Now, cap hit rate, demote reasons as a bar list, look conversion, backlog age; 7 and 30 day windows; per-person for members. Text and CSS bars, no chart library. This is the only place the event log is read back, and the reason it is kept.
+6. **Inbox** — see §14.5. Also hosts the digest setting (§15).
+7. **Add**, **Help**, and the item detail.
+
+Complete-and-repeat: the complete dialog offers "do this again in" with a few presets (1 day, 3 days, a week, 2 weeks, a month) and a custom number of days; on confirm it sends `repeat`.
 
 Complete-a-look flow: required `found` field, then optional follow-ups (title + size + note each), either typed by hand or drafted by the model from `found` via `POST /ai/draft-items` and edited before submit.
 
@@ -291,7 +340,7 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - Durable Objects / WebSocket live updates.
 - Reading calendar events back into the app.
 - Recurring items.
-- Push notifications. **Superseded by §14**, which specifies the inbox and web push. Only §14's phase 3 (scheduled per-item reminders and the review digest) is still deferred.
+- Push notifications. **Superseded by §14** (inbox and push) and **§15** (the daily digest). Only per-item reminders are still deferred.
 - Per-person Pages projects (fork only when layouts actually diverge).
 - Anything that adds a field to `items` not listed in §4. Add it to `prefs` or `payload` first and promote it to a column after a month of use.
 
@@ -304,6 +353,12 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - Setting `due_at` on an item creates a VEVENT visible on Jackie's phone within one sync; clearing it deletes the event.
 - Housemate login via one-time PIN sees only `scope='all'` items and cannot see `/stats` per-user breakdown for others.
 - `/stats` returns non-null numbers after ten transitions.
+- A Now item with no event for `now_stale_days` days is returned by `/review/next` before any backlog item and carries `stale: true`; `POST /keep` on it makes `/review/next` move on.
+- `POST /keep` on a backlog item stops `/review/next` returning it for another 7 days.
+- `POST /start` on a look in Now sets `started_at` on `view=now`; on a backlog item it returns `invalid_transition`.
+- Completing with `repeat: {after_days: 7}` creates a backlog item with the same title and assignee, `spawned_from` the original, `due_at` seven days out, and a `created{source:'repeat'}` event.
+- `/stats.counts.reviewed` increments on `POST /keep`.
+- With `digest_hour` unset, the scheduled handler sends nothing. With it set to the current hour in `digest_tz` and something to say, it pushes one message to that user; a user with an empty Now and nothing to review gets none.
 
 ## 14. Notifications
 
@@ -315,9 +370,9 @@ specified and built separately.
    state. Phase 1 (the inbox) and phase 2 (push) below.
 2. **Per-item reminder.** A user-set time on one item, distinct from `due_at`,
    which writes to the calendar (§8). Needs stored per-item state and a clock.
-   Phase 3, deferred.
-3. **Recurring nudge.** A daily review digest. Needs a clock and a per-user
-   hour. Phase 3, deferred.
+   Deferred.
+3. **Recurring nudge.** A daily digest. Needs a clock and a per-user hour.
+   Specified in §15.
 
 For a dated item the calendar already nags: a `VALARM` on the existing VEVENT
 costs nothing. The gap phase 3 fills is undated items.
@@ -448,3 +503,55 @@ three unset is a valid configuration and means push is off.
 - With no VAPID secrets set, a reassignment still succeeds and `/push/key`
   returns null.
 - A push to an endpoint that answers `410` deletes the subscription row.
+
+## 15. Daily digest
+
+A push, once a day, at an hour the user picks, that says where things stand.
+It is opt-in and off by default.
+
+### 15.1 It reports, it never asks
+
+A push that says "do X" arriving when the reader has neither the time nor the
+headspace for X trains them to dismiss it, and then every later push is
+dismissed too. So the digest is a status line, not an assignment: it names
+counts and ages, uses no imperative verbs, and opens Now when tapped. Its job
+is to keep the system in view, not to schedule the reader's day.
+
+The body is assembled from the segments that apply, in this order, joined by
+". ":
+
+| segment        | wording                                                                               |
+| -------------- | ------------------------------------------------------------------------------------- |
+| Now            | `Now: 3` / `Now: 3, 1 stale for 5 days` / `Now: 1`                                    |
+| review         | `2 waiting for a decision` (stale Now + backlog untouched 7 days, per `/review/next`) |
+| done this week | `4 done this week` (completed in the last 7 days, by anyone, for the actor's items)   |
+
+A stale count names the oldest one's days untouched. When Now is empty and
+nothing is waiting, there is no digest at all, whatever was done this week:
+silence is the signal that nothing is owed. `GET /digest` returns the same
+body (or null) so the Inbox can show what tomorrow's would say and tests can
+check the wording.
+
+### 15.2 Schedule and delivery
+
+- Prefs: `digest_hour` (integer 0..23, local) and `digest_tz` (IANA zone, e.g.
+  `America/Chicago`). Absent or null `digest_hour` means off. Validated in
+  `PATCH /me`.
+- A Cron Trigger runs hourly. The scheduled handler loads every user with a
+  `digest_hour`, computes that user's current local hour from `digest_tz`,
+  and for those where it matches builds the body and sends it to all of that
+  user's push subscriptions through the same best-effort path as §14.3:
+  `tag: 'digest'`, `url: '/'`, `title: 'Tasks'`.
+- No send is recorded anywhere. The cron is hourly, so a user matches at most
+  once a day; the DST hour that repeats or vanishes once a year is accepted.
+- No subscriptions, no VAPID secrets, or a null body all mean nothing is sent
+  and nothing is logged as an error.
+
+### 15.3 Frontend
+
+The Inbox screen gains a **Daily digest** control beside the push control:
+off, or on at an hour (a select of local hours; the browser's zone is stored
+as `digest_tz`). Under it, in small text, what today's digest would say, from
+`GET /digest`, or "Nothing to say right now" when null. The control is
+offered only where push is offered (§14.5), since without push there is
+nothing to deliver.

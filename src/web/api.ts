@@ -10,6 +10,7 @@ import type {
   CompleteResponse,
   CreateItemBody,
   DemoteBody,
+  DigestResponse,
   DraftItemsBody,
   DraftItemsResponse,
   DropBody,
@@ -155,6 +156,16 @@ export function demoteItem(id: string, body: DemoteBody): Promise<Item> {
   });
 }
 
+/** Review's "keep" / "still on it": writes a `reviewed` event, changes no state. */
+export function keepItem(id: string): Promise<Item> {
+  return request<Item>(`/items/${encodeURIComponent(id)}/keep`, { method: "POST" });
+}
+
+/** Starts the clock on a Now item (a look's 15 minutes): writes a `started` event. */
+export function startItem(id: string): Promise<Item> {
+  return request<Item>(`/items/${encodeURIComponent(id)}/start`, { method: "POST" });
+}
+
 export function completeItem(id: string, body: CompleteBody = {}): Promise<CompleteResponse> {
   return request<CompleteResponse>(`/items/${encodeURIComponent(id)}/complete`, {
     method: "POST",
@@ -201,6 +212,10 @@ export function getEvents(params: {
 
 export function getStats(days = 30): Promise<StatsResponse> {
   return request<StatsResponse>(`/stats?days=${days}`);
+}
+
+export function getDigest(): Promise<DigestResponse> {
+  return request<DigestResponse>("/digest");
 }
 
 export function getNotifications(limit?: number): Promise<NotificationsResponse> {

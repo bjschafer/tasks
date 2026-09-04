@@ -67,6 +67,15 @@ export interface Item {
   updated_at: string;
   promoted_at: string | null;
   completed_at: string | null;
+  /**
+   * Derived from item_events, attached only on `view=now` and `/review/next`
+   * (spec §7.2). `touched_at` is the latest event; `stale` is true when that
+   * is more than `prefs.now_stale_days` days ago (R11); `started_at` is the
+   * latest `started` event since promotion, or null.
+   */
+  touched_at?: string;
+  stale?: boolean;
+  started_at?: string | null;
 }
 
 export type EventType =
@@ -83,7 +92,9 @@ export type EventType =
   | "calendar_written"
   | "calendar_deleted"
   | "calendar_error"
-  | "promote_rejected";
+  | "promote_rejected"
+  | "reviewed"
+  | "started";
 
 export interface ItemEvent {
   id: string;
@@ -94,8 +105,8 @@ export interface ItemEvent {
   payload: Record<string, unknown>;
 }
 
-/** `spawn` and `split` are only ever set server-side (complete / split). */
-export type CreateSource = "web" | "shortcut" | "share" | "spawn" | "split";
+/** `spawn`, `split` and `repeat` are only ever set server-side (complete / split). */
+export type CreateSource = "web" | "shortcut" | "share" | "spawn" | "split" | "repeat";
 
 // ---- request bodies -------------------------------------------------------
 
@@ -139,10 +150,16 @@ export interface SpawnInput {
   size: Size;
   note?: string;
 }
+/** Complete-and-repeat: a copy of the item lands in the backlog, due in `after_days`. */
+export interface RepeatInput {
+  /** 1..365 */
+  after_days: number;
+}
 export interface CompleteBody {
   found?: string;
   /** One or more follow-ups. A bare object is accepted for backward compat. */
   spawn?: SpawnInput | SpawnInput[];
+  repeat?: RepeatInput;
 }
 /** Replace one item with several: the original is dropped, the children land in backlog. */
 export interface SplitBody {
@@ -191,6 +208,8 @@ export interface PromoteResponse {
 export interface CompleteResponse extends Item {
   /** Present only when at least one follow-up was created. */
   spawned?: Item[];
+  /** Present only when `repeat` was given: the new backlog copy. */
+  repeated?: Item;
 }
 export interface SplitResponse {
   /** The original, now dropped. */
@@ -200,9 +219,23 @@ export interface SplitResponse {
 export interface EventsResponse {
   events: ItemEvent[];
 }
+/**
+ * The next item that needs a decision: stale Now items first (R11), then
+ * backlog items untouched for 7 days, oldest first. `remaining` counts both.
+ */
 export interface ReviewNextResponse {
   item: Item | null;
   remaining: number;
+}
+
+/** Plain counts over the stats window; every one is an event type tally. */
+export interface StatsCounts {
+  completed: number;
+  dropped: number;
+  promoted: number;
+  demoted: number;
+  reviewed: number;
+  looks_completed: number;
 }
 
 export interface StatsBucket {
@@ -211,6 +244,7 @@ export interface StatsBucket {
   demote_reasons: Record<DemoteReason, number>;
   look_conversion_rate: number | null;
   median_minutes_in_now: number | null;
+  counts: StatsCounts;
 }
 export interface StatsResponse extends StatsBucket {
   days: number;
@@ -253,6 +287,27 @@ export interface SeenResponse {
 
 /** The prefs key holding the read high-water mark. */
 export const SEEN_AT_PREF = "notifications_seen_at";
+
+// ---- prefs keys -----------------------------------------------------------
+// Per-user settings live in `users.prefs` (spec §12: no new columns). The
+// Worker reads the ones that drive a rule or the digest; the rest are the
+// frontend's.
+
+/** Days a Now item may go untouched before it is stale (R11). Integer 1..30. */
+export const NOW_STALE_DAYS_PREF = "now_stale_days";
+export const DEFAULT_NOW_STALE_DAYS = 3;
+/** Item id pinned at the top of Now as the one thing being done. Frontend only. */
+export const FOCUS_ITEM_PREF = "focus_item";
+/** Local hour (0..23) to send the daily digest; absent or null means off (spec §15). */
+export const DIGEST_HOUR_PREF = "digest_hour";
+/** IANA time zone the digest hour is in, e.g. "America/Chicago". */
+export const DIGEST_TZ_PREF = "digest_tz";
+
+/** What the daily digest would say right now (GET /digest, spec §15). */
+export interface DigestResponse {
+  /** Null when there is nothing to say: Now is empty and nothing needs review. */
+  body: string | null;
+}
 
 // ---- web push (spec §14.4) ------------------------------------------------
 
