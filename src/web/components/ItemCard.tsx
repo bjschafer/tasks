@@ -60,16 +60,18 @@ export function ItemCard({ item, actions, selected, focused, showStale, extra }:
             </span>
           )}
           {item.calendar_uid && <span className="badge badge-calendar">Calendar</span>}
-          <span className="item-size">{sizeLabel(item.size)}</span>
           {me.role === "member" && item.scope === "all" && <span className="badge">Shared</span>}
-          <span className="item-age">
-            {finished
-              ? `${item.state === "done" ? "Completed" : "Dropped"} ${relativeTime(
-                  item.completed_at ?? item.updated_at,
-                )}`
-              : item.state === "now" && item.promoted_at
-                ? `In Now for ${timeSince(item.promoted_at)}`
-                : `Added ${relativeTime(item.created_at)}`}
+          <span className="item-facts">
+            <span className="item-size">{sizeLabel(item.size)}</span>
+            <span className="item-age">
+              {finished
+                ? `${item.state === "done" ? "Completed" : "Dropped"} ${relativeTime(
+                    item.completed_at ?? item.updated_at,
+                  )}`
+                : item.state === "now" && item.promoted_at
+                  ? `In Now for ${timeSince(item.promoted_at)}`
+                  : `Added ${relativeTime(item.created_at)}`}
+            </span>
           </span>
         </div>
         {item.is_look && !finished && !item.started_at && (

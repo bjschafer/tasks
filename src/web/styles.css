@@ -193,46 +193,75 @@ button:disabled {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
+/* Every row inside a card is spaced by this one gap, so nothing adds its own
+   margin on top of it. The ownership stripe is an inset shadow rather than a
+   fat left border: a border would round with the corner and shove the text
+   right on striped cards only. */
 .item-card {
+  --card-stripe: 0 0 0 0 transparent;
+  --card-ring: 0 0 0 0 transparent;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 12px 14px;
+  box-shadow: var(--card-stripe), var(--card-ring);
+  padding: 12px 14px 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-/* The title is the way into an item, so it gets a real tap target: the link
-   text sits on one line but the hit area fills the top of the card. */
+/* The title is the way into an item, so it gets a real tap target. The
+   padding is symmetric and cancelled by an equal negative margin, so the
+   hit area grows around the text instead of hanging below it. */
 .item-title {
-  display: block;
+  display: flex;
+  align-items: center;
   font-size: 1.05em;
   font-weight: 600;
   text-decoration: none;
   color: var(--text);
-  padding: 6px 0;
-  margin: -6px 0;
+  padding: 10px 0;
+  margin: -10px 0;
   min-height: var(--tap-min);
 }
 
+/* Badges first, then the plain facts, so the row reads as one run of pills
+   followed by one run of text rather than alternating between the two. */
 .item-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   color: var(--text-dim);
   font-size: 0.875em;
-  margin-top: 4px;
 }
 
+.item-facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.item-facts > * + *::before {
+  content: "·";
+  margin-right: 6px;
+  opacity: 0.55;
+}
+
+/* One height for every badge, whether it is filled, outlined or carries a
+   dot, so the meta row does not shuffle as flags come and go. */
 .badge {
+  display: inline-flex;
+  align-items: center;
   background: var(--surface-raised);
+  border: 1px solid transparent;
   border-radius: 999px;
   padding: 2px 10px;
+  line-height: 1.35;
   font-weight: 600;
 }
 
@@ -321,12 +350,14 @@ button:disabled {
   font-weight: 500;
 }
 
-/* Ownership at a glance: mine is striped in the accent, unclaimed is amber and dashed. */
+/* Ownership at a glance: mine is striped in the accent, unclaimed is amber
+   and dashed. Both use the same stripe, so only the colour differs. */
 .item-card.assignee-me {
-  border-left: 4px solid var(--accent);
+  --card-stripe: inset 4px 0 0 var(--accent);
 }
 
 .item-card.assignee-anyone {
+  --card-stripe: inset 4px 0 0 var(--anyone);
   border-style: dashed;
   border-color: var(--anyone);
 }
@@ -334,17 +365,17 @@ button:disabled {
 /* The row whose detail is open in the pane beside it. */
 .item-card.selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  --card-ring: 0 0 0 1px var(--accent);
 }
 
 .item-found {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 0.875em;
   color: var(--text-dim);
 }
 
 .look-rule {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 0.875em;
   color: var(--text-dim);
   font-style: italic;
@@ -1103,9 +1134,9 @@ dialog.picker-dialog::backdrop {
 }
 
 /* Unread carries the same accent stripe as "mine" on the item cards, so the
-   two ideas read the same way across the app. */
+   two ideas read the same way across the app, inset for the same reason. */
 .notification-row.unread {
-  border-left: 4px solid var(--accent);
+  box-shadow: inset 4px 0 0 var(--accent);
   background: var(--surface-raised);
 }
 
@@ -1114,7 +1145,7 @@ dialog.picker-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 12px 14px 12px 16px;
   min-height: var(--tap-min);
   text-decoration: none;
   color: var(--text);
@@ -1261,7 +1292,7 @@ button.cap-badge.secondary {
 }
 
 .item-stale-line {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 0.875em;
   color: var(--text-dim);
   white-space: nowrap;
@@ -1277,7 +1308,7 @@ button.cap-badge.secondary {
 /* Thicker than the ordinary "mine" stripe, and raised off the surface, so
    the one thing being worked on reads as ahead of the rest of the list. */
 .item-card.focus {
-  border-left: 6px solid var(--accent);
+  --card-stripe: inset 6px 0 0 var(--accent);
   background: var(--surface-raised);
 }
 
@@ -1294,11 +1325,18 @@ button.cap-badge.secondary {
   margin-top: 18px;
 }
 
+/* Sits directly above the card's own actions, so it uses the same gap and
+   the same button width; otherwise the look's Start button reads as a
+   second, wider action row. */
 .look-timer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin-top: 2px;
+  gap: 8px;
+}
+
+.look-timer > button:not(.secondary) {
+  min-width: 96px;
 }
 
 .look-timer-countdown {
