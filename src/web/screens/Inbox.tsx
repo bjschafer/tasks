@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Notification as NotificationRow } from "../../shared/api";
+import { DIGEST_HOUR_PREF, DIGEST_TZ_PREF } from "../../shared/api";
 import { useApp } from "../App";
 import {
+  getDigest,
   getNotifications,
   getPushKey,
   markNotificationsSeen,
+  patchMe,
   subscribePush,
   unsubscribePush,
 } from "../api";
@@ -25,25 +28,34 @@ function base64UrlToUint8Array(base64Url: string): Uint8Array<ArrayBuffer> {
 const PUSH_SUPPORTED = "serviceWorker" in navigator && "PushManager" in window;
 
 /**
- * Per-device push enrolment (spec §14.5). Absent entirely where the browser
- * has no PushManager (iOS Safari in a tab) or push is not configured
- * (no VAPID key): there is nothing useful to say in either case.
+ * The VAPID key, fetched once and shared by PushControl and DigestControl:
+ * both are offered only where push is configured (spec §15.3), since without
+ * push there is nothing to deliver either notification with.
  */
-function PushControl() {
-  const { reportError } = useApp();
+function usePushKey(): string | null {
   const [key, setKey] = useState<string | null>(null);
-  const [subscribed, setSubscribed] = useState(false);
-  const [permission, setPermission] = useState<NotificationPermission>(
-    PUSH_SUPPORTED ? Notification.permission : "default",
-  );
-  const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     if (!PUSH_SUPPORTED) return;
     getPushKey()
       .then((res) => setKey(res.key))
       .catch(() => setKey(null));
   }, []);
+  return key;
+}
+
+/**
+ * Per-device push enrolment (spec §14.5). Absent entirely where the browser
+ * has no PushManager (iOS Safari in a tab) or push is not configured
+ * (no VAPID key): there is nothing useful to say in either case.
+ */
+function PushControl() {
+  const { reportError } = useApp();
+  const key = usePushKey();
+  const [subscribed, setSubscribed] = useState(false);
+  const [permission, setPermission] = useState<NotificationPermission>(
+    PUSH_SUPPORTED ? Notification.permission : "default",
+  );
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!PUSH_SUPPORTED || !key) return;
@@ -123,6 +135,85 @@ function PushControl() {
   );
 }
 
+const DIGEST_HOURS = Array.from({ length: 24 }, (_, h) => h);
+
+/** "7:00 am", not the platform locale's own AM/PM casing. */
+function formatHour(hour: number): string {
+  const period = hour < 12 ? "am" : "pm";
+  const twelve = hour % 12 === 0 ? 12 : hour % 12;
+  return `${twelve}:00 ${period}`;
+}
+
+/**
+ * The daily digest setting (spec §15.3), offered next to push and only where
+ * push is: without a subscription there is nothing to deliver it with. The
+ * hour is a prefs key the Worker's hourly cron reads (spec §15.2); the time
+ * zone travels with it so the cron can convert to the browser's local hour.
+ */
+function DigestControl() {
+  const { me, refreshMe, reportError } = useApp();
+  const key = usePushKey();
+  const [busy, setBusy] = useState(false);
+  // undefined = still loading; null = nothing to say.
+  const [preview, setPreview] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    getDigest()
+      .then((res) => setPreview(res.body))
+      .catch(() => setPreview(null));
+  }, []);
+
+  if (!PUSH_SUPPORTED || !key) return null;
+
+  const hourPref = me.prefs[DIGEST_HOUR_PREF];
+  const hour = typeof hourPref === "number" ? hourPref : null;
+
+  const handleChange = async (value: string) => {
+    setBusy(true);
+    try {
+      await patchMe({
+        prefs: {
+          ...me.prefs,
+          [DIGEST_HOUR_PREF]: value === "" ? null : Number(value),
+          [DIGEST_TZ_PREF]: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
+      });
+      refreshMe();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="digest-control">
+      <label>
+        Daily digest
+        <select
+          value={hour === null ? "" : String(hour)}
+          disabled={busy}
+          onChange={(e) => void handleChange(e.target.value)}
+        >
+          <option value="">Off</option>
+          {DIGEST_HOURS.map((h) => (
+            <option key={h} value={h}>
+              {formatHour(h)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="digest-preview">
+        {preview === undefined ? "" : (preview ?? "Nothing to say right now.")}
+      </p>
+      <p className="picker-hint">
+        Once a day it says where things stand. It never asks you to do anything, and it stays quiet
+        when there is nothing to say.
+      </p>
+    </div>
+  );
+}
+
 /** One row is one event; unread ones are frozen for the visit so they do not
  * flip to read underneath the user the moment /notifications/seen lands. */
 function isRowUnread(n: NotificationRow, frozen: Set<string> | null): boolean {
@@ -184,6 +275,7 @@ export function Inbox() {
       </header>
       <p className="screen-caption">Things that happened to your items.</p>
       <PushControl />
+      <DigestControl />
       {loading && notifications.length === 0 && <p className="empty-state">Loading…</p>}
       {!loading && notifications.length === 0 && <p className="empty-state">Nothing here yet.</p>}
       <ul className="notification-list">

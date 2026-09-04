@@ -65,7 +65,7 @@ export function relativeTime(iso: string): string {
 }
 
 /**
- * Bare duration, no "ago": "just now", "12 minutes", "5 hours", "3 days",
+ * Bare duration, no "ago": "under a minute", "12 minutes", "5 hours", "3 days",
  * "2 weeks". Same unit ladder as relativeTime, for sentences that supply
  * their own frame ("In Now for 3 days").
  */
@@ -73,7 +73,7 @@ export function timeSince(iso: string, now = Date.now()): string {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return iso;
   const diffSec = Math.round((now - then) / 1000);
-  if (diffSec < 60) return "just now";
+  if (diffSec < 60) return "under a minute";
   const { rounded, unit } = durationParts(diffSec);
   const plural = rounded === 1 ? unit : `${unit}s`;
   return `${rounded} ${plural}`;

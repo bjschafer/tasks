@@ -1218,3 +1218,111 @@ dialog.picker-dialog::backdrop {
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
 }
+
+/* ---- Now: stale, timer, focus, settings ---- */
+
+/* The cap badge is a real button now (opens Now settings); this restores
+   its original quiet look over the plain-button and .secondary rules. */
+button.cap-badge.secondary {
+  background: var(--surface-raised);
+  padding: 4px 12px;
+  min-height: auto;
+  border-radius: 999px;
+}
+
+.badge-stale {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+
+.item-stale-line {
+  margin: 4px 0 0;
+  font-size: 0.875em;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.badge-focus {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Thicker than the ordinary "mine" stripe, and raised off the surface, so
+   the one thing being worked on reads as ahead of the rest of the list. */
+.item-card.focus {
+  border-left: 6px solid var(--accent);
+  background: var(--surface-raised);
+}
+
+.now-section-heading {
+  margin: 4px 0 8px;
+  font-size: 0.75em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.now-section-heading:not(:first-child) {
+  margin-top: 18px;
+}
+
+.look-timer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.look-timer-countdown {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.look-timer-restart {
+  min-width: 0;
+  min-height: auto;
+  padding: 4px 10px;
+}
+
+.look-timer-done {
+  margin: 0;
+  font-size: 0.875em;
+  color: var(--text-dim);
+}
+
+/* ---- Review of Now items, repeat, digest ---- */
+
+.review-caption {
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 0.9em;
+  margin: -8px 0 0;
+}
+
+.digest-control {
+  margin-bottom: 16px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.digest-control label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.digest-preview {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.875em;
+}

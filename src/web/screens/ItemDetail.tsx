@@ -4,6 +4,7 @@ import type {
   DemoteReason,
   ItemDetailResponse,
   ItemState,
+  RepeatInput,
   Size,
   SpawnInput,
 } from "../../shared/api";
@@ -142,10 +143,14 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
 
   const promote = usePromoteFlow(reportError, afterTransition);
 
-  const handleComplete = async (found: string | undefined, spawns: SpawnInput[]) => {
+  const handleComplete = async (
+    found: string | undefined,
+    spawns: SpawnInput[],
+    repeat?: RepeatInput,
+  ) => {
     setCompleting(false);
     try {
-      await completeItem(id, { found, spawn: spawns.length ? spawns : undefined });
+      await completeItem(id, { found, spawn: spawns.length ? spawns : undefined, repeat });
       afterTransition();
     } catch (err) {
       reportError(err);

@@ -1,16 +1,27 @@
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
-import type { Item, SpawnInput } from "../../shared/api";
+import type { Item, RepeatInput, SpawnInput } from "../../shared/api";
 import { draftItems } from "../api";
 import { DraftList, draftRow, toSpawnInputs, type DraftRow } from "./DraftList";
 import { useDialog } from "./useDialog";
 
 interface Props {
   item: Item | null;
-  onSubmit: (found: string | undefined, spawns: SpawnInput[]) => void;
+  onSubmit: (found: string | undefined, spawns: SpawnInput[], repeat?: RepeatInput) => void;
   onClose: () => void;
   onError: (err: unknown) => void;
 }
+
+/** Presets for "do this again in"; "custom" reveals a free number of days. */
+const REPEAT_PRESETS = [
+  { value: "1", label: "1 day" },
+  { value: "3", label: "3 days" },
+  { value: "7", label: "a week" },
+  { value: "14", label: "2 weeks" },
+  { value: "30", label: "a month" },
+  { value: "custom", label: "custom" },
+] as const;
+type RepeatPreset = (typeof REPEAT_PRESETS)[number]["value"];
 
 /**
  * Complete-a-look flow (spec §10.1): required `found` textarea for looks,
@@ -18,6 +29,9 @@ interface Props {
  * the API (R7) is what actually requires it, this just collects it.
  * Follow-ups can be typed by hand or drafted by the model (spec §9); either
  * way nothing is created until Complete is submitted.
+ *
+ * Complete-and-repeat (spec §10, §7.2): an optional "do this again" copy,
+ * offered alongside follow-ups regardless of whether the item is a look.
  */
 export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
   const ref = useDialog(item !== null, onClose);
@@ -25,6 +39,9 @@ export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
   const [wantSpawn, setWantSpawn] = useState(false);
   const [rows, setRows] = useState<DraftRow[]>([]);
   const [suggesting, setSuggesting] = useState(false);
+  const [wantRepeat, setWantRepeat] = useState(false);
+  const [repeatPreset, setRepeatPreset] = useState<RepeatPreset>("7");
+  const [customDays, setCustomDays] = useState("7");
 
   useEffect(() => {
     if (item) {
@@ -32,6 +49,9 @@ export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
       setWantSpawn(false);
       setRows([]);
       setSuggesting(false);
+      setWantRepeat(false);
+      setRepeatPreset("7");
+      setCustomDays("7");
     }
   }, [item]);
 
@@ -61,9 +81,20 @@ export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
     if (checked && rows.length === 0) setRows([draftRow()]);
   };
 
+  const customDaysNum = Number(customDays);
+  const repeatValid =
+    !wantRepeat ||
+    repeatPreset !== "custom" ||
+    (Number.isInteger(customDaysNum) && customDaysNum >= 1 && customDaysNum <= 365);
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    onSubmit(item.is_look ? found : undefined, toSpawnInputs(rows));
+    let repeat: RepeatInput | undefined;
+    if (wantRepeat) {
+      const days = repeatPreset === "custom" ? customDaysNum : Number(repeatPreset);
+      if (Number.isInteger(days) && days >= 1 && days <= 365) repeat = { after_days: days };
+    }
+    onSubmit(item.is_look ? found : undefined, toSpawnInputs(rows), repeat);
   };
 
   return (
@@ -105,11 +136,53 @@ export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
             {wantSpawn && <DraftList rows={rows} onChange={setRows} />}
           </>
         )}
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={wantRepeat}
+            onChange={(e) => setWantRepeat(e.target.checked)}
+          />
+          Do this again
+        </label>
+        {wantRepeat && (
+          <>
+            <label>
+              in
+              <select
+                value={repeatPreset}
+                onChange={(e) => setRepeatPreset(e.target.value as RepeatPreset)}
+              >
+                {REPEAT_PRESETS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {repeatPreset === "custom" && (
+              <label>
+                Days
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={customDays}
+                  onChange={(e) => setCustomDays(e.target.value)}
+                />
+              </label>
+            )}
+            <p className="picker-hint">
+              A copy lands in the backlog, due that day, and on the calendar.
+            </p>
+          </>
+        )}
         <div className="dialog-actions">
           <button type="button" className="secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit">Complete</button>
+          <button type="submit" disabled={!repeatValid}>
+            Complete
+          </button>
         </div>
       </form>
     </dialog>
