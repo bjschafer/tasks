@@ -148,6 +148,53 @@ describe("changes to an item already on the calendar (spec §8)", () => {
     expect(calendarCalls[0]?.method).toBe("DELETE");
   });
 
+  it("rewrites the VEVENT when the title or note changes", async () => {
+    const item = await createItem({ title: "old name", due_at: "2026-09-10", calendar: true });
+    calendarCalls.length = 0;
+
+    const res = await api(
+      "PATCH",
+      `/items/${item.id}`,
+      { title: "new name", note: "and a note" },
+      await as(BRAXTON),
+    );
+    expect(res.status).toBe(200);
+    expect(calendarCalls).toHaveLength(1);
+    expect(calendarCalls[0]?.method).toBe("PUT");
+    expect(calendarCalls[0]?.body).toContain("SUMMARY:new name");
+    expect(calendarCalls[0]?.body).toContain("DESCRIPTION:and a note");
+  });
+
+  it("leaves the calendar alone for an edit the VEVENT does not carry", async () => {
+    const item = await createItem({ due_at: "2026-09-10", calendar: true });
+    calendarCalls.length = 0;
+
+    const res = await api("PATCH", `/items/${item.id}`, { size: "half_day" }, await as(BRAXTON));
+    expect(res.status).toBe(200);
+    expect(calendarCalls).toHaveLength(0);
+  });
+
+  it("saves the edit even when rewriting the VEVENT fails", async () => {
+    const item = await createItem({ title: "old name", due_at: "2026-09-10", calendar: true });
+    setCalendarResponseStatus(500);
+
+    const res = await api("PATCH", `/items/${item.id}`, { title: "new name" }, await as(BRAXTON));
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string; item: Item };
+    expect(body.error).toBe("calendar_failed");
+    expect(body.item.title).toBe("new name");
+
+    const detail = await api("GET", `/items/${item.id}`, undefined, await as(BRAXTON));
+    expect(((await detail.json()) as ItemDetailResponse).title).toBe("new name");
+  });
+
+  it("leaves the calendar alone when a title changes on an item that is not on it", async () => {
+    const item = await createItem({ due_at: "2026-09-10" });
+    const res = await api("PATCH", `/items/${item.id}`, { title: "renamed" }, await as(BRAXTON));
+    expect(res.status).toBe(200);
+    expect(calendarCalls).toHaveLength(0);
+  });
+
   it("leaves the calendar alone when due_at moves on an item that is not on it", async () => {
     const item = await createItem({ due_at: "2026-09-10" });
     const res = await api(

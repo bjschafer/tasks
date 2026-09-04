@@ -157,6 +157,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
     } else {
       due_at = dueDate;
     }
+    let saved = false;
     try {
       await patchItem(id, {
         title,
@@ -165,12 +166,18 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         due_at,
         scope: shared ? "all" : "household",
       });
-      if (onSaved) onSaved();
-      else load();
+      saved = true;
     } catch (err) {
       reportError(err);
+      // calendar_failed means the item was saved and only the VEVENT missed
+      // (spec §7.3), so the edit itself is done.
+      saved = err instanceof ApiRequestError && err.code === "calendar_failed";
     } finally {
       setSaving(false);
+    }
+    if (saved) {
+      if (onSaved) onSaved();
+      else load();
     }
   };
 

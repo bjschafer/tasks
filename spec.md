@@ -314,7 +314,7 @@ Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `needs_due`, 
 - Secrets: `FASTMAIL_USER`, `FASTMAIL_APP_PASSWORD`, `FASTMAIL_CALENDAR_URL` (the shared household calendar's collection URL).
 - Nothing here happens on its own. A write is triggered only by `POST /items/:id/calendar`, by `POST /items` with `calendar: true`, or by a later change to an item that is already on the calendar (R9).
 - On add: `PUT` a VEVENT to `<collection>/<item.id>.ics` with `UID = item.id`, `SUMMARY = title`, `DESCRIPTION = note + "\n\n" + item URL`. All-day if `due_at` has no time component; otherwise a 30-minute event. `calendar_uid` is set only when the `PUT` succeeds, so a failed add leaves the item honestly off the calendar and the client can retry.
-- On `due_at` change while on the calendar: same `PUT` (overwrite).
+- On a change to `title`, `note` or `due_at` while on the calendar: same `PUT` (overwrite), since those are the fields the VEVENT carries. An edit that fails the calendar write still saved the item, so it returns `calendar_failed` and the client treats the edit as done.
 - On remove, `due_at` cleared, or item dropped or split: `DELETE`.
 - On complete: leave the event in place (history).
 - One-way only. Never read the calendar.

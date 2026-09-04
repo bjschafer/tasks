@@ -27,6 +27,9 @@ import { attachNowMeta, staleDaysFor } from "./now-meta";
 import { sendPushTo } from "./push";
 
 const SCOPES: readonly Scope[] = ["household", "all"];
+/** The item fields a VEVENT carries (spec §8), so an edit to one of them has
+ * to be rewritten to the calendar. */
+const CALENDAR_FIELDS: readonly string[] = ["title", "note", "due_at"];
 const CREATE_SOURCES: readonly CreateSource[] = ["web", "shortcut", "share"];
 const IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -424,10 +427,15 @@ export async function patchItem(c: AppContext): Promise<Response> {
   if (!updated) throw notFound();
   let item = mapItem(updated);
 
-  // R9: a date change only reaches the calendar for an item already on it.
-  // Clearing the date takes it off, since there is no VEVENT without one.
-  if (changed.includes("due_at") && row.calendar_uid) {
-    item = await syncCalendar(env, item, user.email, newDueAt ? "put" : "delete");
+  // R9: edits only reach the calendar for an item already on it, and only for
+  // the fields the VEVENT carries. Clearing the date takes it off, since there
+  // is no VEVENT without one.
+  if (row.calendar_uid) {
+    if (changed.includes("due_at") && !newDueAt) {
+      item = await syncCalendar(env, item, user.email, "delete");
+    } else if (changed.some((field) => CALENDAR_FIELDS.includes(field))) {
+      item = await syncCalendar(env, item, user.email, "put");
+    }
   }
 
   return c.json(item);
