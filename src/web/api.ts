@@ -30,6 +30,7 @@ import type {
   PushUnsubscribeBody,
   ReassignBody,
   ReviewNextResponse,
+  ReviewMode,
   SeenBody,
   SeenResponse,
   SplitBody,
@@ -206,8 +207,11 @@ export function draftItems(body: DraftItemsBody): Promise<DraftItemsResponse> {
   });
 }
 
-export function reviewNext(assignee: "me" | "anyone"): Promise<ReviewNextResponse> {
-  return request<ReviewNextResponse>(`/review/next?assignee=${assignee}`);
+export function reviewNext(
+  assignee: "me" | "anyone",
+  mode: ReviewMode = "aging",
+): Promise<ReviewNextResponse> {
+  return request<ReviewNextResponse>(`/review/next?assignee=${assignee}&mode=${mode}`);
 }
 
 export function getEvents(params: {

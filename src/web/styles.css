@@ -114,6 +114,21 @@ h2 {
   gap: 8px;
 }
 
+.recent-review-entry {
+  min-height: var(--tap-min);
+  margin: -8px 0 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .cap-badge {
   background: var(--surface-raised);
   border: 1px solid var(--border);
@@ -491,6 +506,7 @@ button:disabled {
 }
 
 .chip {
+  border: 1px solid var(--border);
   border-radius: 999px;
   padding: 6px 14px;
   min-height: var(--tap-min);
@@ -917,6 +933,15 @@ dialog.picker-dialog::backdrop {
   justify-content: center;
   gap: 12px;
   text-align: center;
+}
+
+.review-mode-row {
+  margin-bottom: 8px;
+}
+
+.review-mode-row a.chip {
+  color: var(--text);
+  text-decoration: none;
 }
 
 .review-note {

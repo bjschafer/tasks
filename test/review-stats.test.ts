@@ -1,9 +1,11 @@
 import { env } from "cloudflare:test";
 import type { Item, ReviewNextResponse, StatsResponse } from "../src/shared/api";
 import { describe, expect, it } from "vitest";
-import { api, as } from "./helpers";
+import { api, as, serviceHeaders } from "./helpers";
 
 const BRAXTON = "braxton@cmdcentral.xyz";
+const JACKIE = "jacqueline.schafer@cmdcentral.xyz";
+const TONY = "anthony@tmaggio.net";
 
 describe("GET /review/next", () => {
   it("returns null/0 when nothing is untouched for 7 days", async () => {
@@ -13,7 +15,7 @@ describe("GET /review/next", () => {
 
     const res = await api("GET", "/review/next?assignee=me", undefined, await as(BRAXTON));
     const body = (await res.json()) as ReviewNextResponse;
-    expect(body).toEqual({ item: null, remaining: 0 });
+    expect(body).toEqual({ mode: "aging", item: null, remaining: 0 });
   });
 
   it("surfaces the oldest backlog item last touched 7+ days ago", async () => {
@@ -79,7 +81,225 @@ describe("GET /review/next", () => {
   it("assignee=anyone only ever returns backlog items (Now always has an owner)", async () => {
     const res = await api("GET", "/review/next?assignee=anyone", undefined, await as(BRAXTON));
     const body = (await res.json()) as ReviewNextResponse;
-    expect(body).toEqual({ item: null, remaining: 0 });
+    expect(body).toEqual({ mode: "aging", item: null, remaining: 0 });
+  });
+});
+
+describe("GET /review/next?mode=recent", () => {
+  it("immediately includes direct web, share, and Shortcut captures with their count", async () => {
+    await api("GET", "/me", undefined, await as(BRAXTON));
+    const web = await api(
+      "POST",
+      "/items",
+      { title: "web capture", size: "15m", source: "web" },
+      await as(BRAXTON),
+    );
+    const webItem = (await web.json()) as Item;
+    await api("POST", "/items", { title: "shared capture", source: "share" }, await as(BRAXTON));
+    await api("POST", "/items", { title: "shortcut capture" }, await serviceHeaders(BRAXTON));
+
+    const res = await api(
+      "GET",
+      "/review/next?assignee=me&mode=recent",
+      undefined,
+      await as(BRAXTON),
+    );
+    const body = (await res.json()) as ReviewNextResponse;
+    expect(body.mode).toBe("recent");
+    expect(body.item?.id).toBe(webItem.id);
+    expect(body.remaining).toBe(3);
+    const eventCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM item_events").first<{
+      count: number;
+    }>();
+    expect(eventCount?.count).toBe(3); // fetching/opening records no decision
+  });
+
+  it("Keep is a durable decision but leaves the capture eligible for aging review later", async () => {
+    const create = await api("POST", "/items", { title: "keep me" }, await as(BRAXTON));
+    const item = (await create.json()) as Item;
+
+    await api("POST", `/items/${item.id}/keep`, undefined, await as(BRAXTON));
+    const recent = await api(
+      "GET",
+      "/review/next?assignee=me&mode=recent",
+      undefined,
+      await as(BRAXTON),
+    );
+    expect((await recent.json()) as ReviewNextResponse).toEqual({
+      mode: "recent",
+      item: null,
+      remaining: 0,
+    });
+
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
+      .bind(eightDaysAgo, item.id)
+      .run();
+    const aging = await api(
+      "GET",
+      "/review/next?assignee=me&mode=aging",
+      undefined,
+      await as(BRAXTON),
+    );
+    expect(((await aging.json()) as ReviewNextResponse).item?.id).toBe(item.id);
+  });
+
+  it("edits and sizing do not decide a capture; promotion and split do", async () => {
+    const editCreate = await api("POST", "/items", { title: "edit me" }, await as(BRAXTON));
+    const editItem = (await editCreate.json()) as Item;
+    await api(
+      "PATCH",
+      `/items/${editItem.id}`,
+      { title: "edited", size: "15m" },
+      await as(BRAXTON),
+    );
+
+    let recent = await api(
+      "GET",
+      "/review/next?assignee=me&mode=recent",
+      undefined,
+      await as(BRAXTON),
+    );
+    expect(((await recent.json()) as ReviewNextResponse).item?.id).toBe(editItem.id);
+
+    await api("POST", `/items/${editItem.id}/promote`, {}, await as(BRAXTON));
+    const splitCreate = await api("POST", "/items", { title: "split me" }, await as(BRAXTON));
+    const splitItem = (await splitCreate.json()) as Item;
+    await api(
+      "POST",
+      `/items/${splitItem.id}/split`,
+      { items: [{ title: "automatic child", size: "15m" }] },
+      await as(BRAXTON),
+    );
+
+    recent = await api("GET", "/review/next?assignee=me&mode=recent", undefined, await as(BRAXTON));
+    expect((await recent.json()) as ReviewNextResponse).toEqual({
+      mode: "recent",
+      item: null,
+      remaining: 0,
+    });
+  });
+
+  it("does not turn spawned follow-ups or repeated copies into capture sorting chores", async () => {
+    const create = await api(
+      "POST",
+      "/items",
+      { title: "source task", size: "15m" },
+      await as(BRAXTON),
+    );
+    const item = (await create.json()) as Item;
+    await api(
+      "POST",
+      `/items/${item.id}/complete`,
+      {
+        spawn: { title: "spawned follow-up", size: "15m" },
+        repeat: { after_days: 7 },
+      },
+      await as(BRAXTON),
+    );
+
+    const recent = await api(
+      "GET",
+      "/review/next?assignee=me&mode=recent",
+      undefined,
+      await as(BRAXTON),
+    );
+    expect((await recent.json()) as ReviewNextResponse).toEqual({
+      mode: "recent",
+      item: null,
+      remaining: 0,
+    });
+  });
+
+  it("bounds historical access to seven days without marking older items processed", async () => {
+    const create = await api("POST", "/items", { title: "old capture" }, await as(BRAXTON));
+    const item = (await create.json()) as Item;
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare("UPDATE items SET created_at = ?, updated_at = ? WHERE id = ?")
+      .bind(eightDaysAgo, eightDaysAgo, item.id)
+      .run();
+    await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
+      .bind(eightDaysAgo, item.id)
+      .run();
+
+    const recent = await api(
+      "GET",
+      "/review/next?assignee=me&mode=recent",
+      undefined,
+      await as(BRAXTON),
+    );
+    expect((await recent.json()) as ReviewNextResponse).toEqual({
+      mode: "recent",
+      item: null,
+      remaining: 0,
+    });
+    const aging = await api(
+      "GET",
+      "/review/next?assignee=me&mode=aging",
+      undefined,
+      await as(BRAXTON),
+    );
+    expect(((await aging.json()) as ReviewNextResponse).item?.id).toBe(item.id);
+  });
+
+  it("reassignment starts a new decision boundary for the recipient", async () => {
+    await api("GET", "/me", undefined, await as(JACKIE));
+    const create = await api("POST", "/items", { title: "handoff" }, await as(BRAXTON));
+    const item = (await create.json()) as Item;
+    await api("POST", `/items/${item.id}/keep`, undefined, await as(BRAXTON));
+    await api("POST", `/items/${item.id}/reassign`, { to: JACKIE }, await as(BRAXTON));
+
+    const sender = await api(
+      "GET",
+      "/review/next?assignee=me&mode=recent",
+      undefined,
+      await as(BRAXTON),
+    );
+    expect(((await sender.json()) as ReviewNextResponse).item).toBeNull();
+    const recipient = await api(
+      "GET",
+      "/review/next?assignee=me&mode=recent",
+      undefined,
+      await as(JACKIE),
+    );
+    expect(((await recipient.json()) as ReviewNextResponse).item?.id).toBe(item.id);
+  });
+
+  it("preserves Anyone selection and guest scope restrictions", async () => {
+    await api("GET", "/me", undefined, await as(TONY));
+    await api(
+      "POST",
+      "/items",
+      { title: "household only", assignee: "anyone", scope: "household" },
+      await as(BRAXTON),
+    );
+    const shared = await api(
+      "POST",
+      "/items",
+      { title: "all scopes", assignee: "anyone", scope: "all" },
+      await as(BRAXTON),
+    );
+    const sharedItem = (await shared.json()) as Item;
+
+    const guest = await api(
+      "GET",
+      "/review/next?assignee=anyone&mode=recent",
+      undefined,
+      await as(TONY),
+    );
+    const body = (await guest.json()) as ReviewNextResponse;
+    expect(body.item?.id).toBe(sharedItem.id);
+    expect(body.remaining).toBe(1);
+  });
+
+  it("rejects an unknown mode", async () => {
+    const res = await api(
+      "GET",
+      "/review/next?assignee=me&mode=tomorrow",
+      undefined,
+      await as(BRAXTON),
+    );
+    expect(res.status).toBe(400);
   });
 });
 

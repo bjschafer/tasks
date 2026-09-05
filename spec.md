@@ -121,19 +121,20 @@ States: `backlog` → `now` → `done`, with `dropped` reachable from `backlog` 
 
 Rules are enforced in the API. A client that violates one gets a `409` with a machine-readable code (§7.3). No rule is advisory.
 
-| #   | Rule                                            | Enforcement                                                                                                                                                                                                                                                                         |
-| --- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | Capture always lands in `backlog`.              | `POST /items` ignores any `state` in the body.                                                                                                                                                                                                                                      |
-| R2  | Now requires a person.                          | `promote` rejects `assignee = 'anyone'` → `needs_claim`.                                                                                                                                                                                                                            |
-| R3  | Now requires a size, unless the item is a look. | `promote` rejects `size IS NULL AND is_look = 0` → `needs_size`.                                                                                                                                                                                                                    |
-| R4  | Looks are always `size = '15m'`.                | `mark-look` sets size to `15m`; `PATCH` cannot change size on a look.                                                                                                                                                                                                               |
-| R5  | Now is capped per person.                       | `promote` counts `state='now' AND assignee=X`; if `>= now_cap` → `now_full`, unless `swap_out` given.                                                                                                                                                                               |
-| R6  | Demote requires a reason.                       | `demote` rejects missing/invalid `reason` → `needs_reason`.                                                                                                                                                                                                                         |
-| R7  | Completing a look requires `found` text.        | `complete` on `is_look=1` rejects empty `found` → `needs_found`.                                                                                                                                                                                                                    |
-| R8  | Reassign lands in the target's backlog.         | `reassign` sets `state='backlog'` if it was `now`, with a `demote` event reason `reassigned`.                                                                                                                                                                                       |
-| R9  | The calendar is opt-in, per item.               | An item is on the calendar only while `calendar_uid` is set. `POST /items/:id/calendar` puts it there and needs a `due_at` (else `needs_due`); `DELETE /items/:id/calendar` takes it off. While it is on, changing `due_at` rewrites the VEVENT and clearing `due_at` takes it off. |
-| R10 | Guests only touch `scope='all'`.                | All handlers filter by scope for `role='guest'`.                                                                                                                                                                                                                                    |
-| R11 | Now goes stale.                                 | A `now` item with no event for `prefs.now_stale_days` days (default 3, 1..30) is `stale`: `/review/next` returns it ahead of backlog items until it is kept, demoted, completed, or dropped.                                                                                        |
+| #   | Rule                                            | Enforcement                                                                                                                                                                                                                                                                                                          |
+| --- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | Capture always lands in `backlog`.              | `POST /items` ignores any `state` in the body.                                                                                                                                                                                                                                                                       |
+| R2  | Now requires a person.                          | `promote` rejects `assignee = 'anyone'` → `needs_claim`.                                                                                                                                                                                                                                                             |
+| R3  | Now requires a size, unless the item is a look. | `promote` rejects `size IS NULL AND is_look = 0` → `needs_size`.                                                                                                                                                                                                                                                     |
+| R4  | Looks are always `size = '15m'`.                | `mark-look` sets size to `15m`; `PATCH` cannot change size on a look.                                                                                                                                                                                                                                                |
+| R5  | Now is capped per person.                       | `promote` counts `state='now' AND assignee=X`; if `>= now_cap` → `now_full`, unless `swap_out` given.                                                                                                                                                                                                                |
+| R6  | Demote requires a reason.                       | `demote` rejects missing/invalid `reason` → `needs_reason`.                                                                                                                                                                                                                                                          |
+| R7  | Completing a look requires `found` text.        | `complete` on `is_look=1` rejects empty `found` → `needs_found`.                                                                                                                                                                                                                                                     |
+| R8  | Reassign lands in the target's backlog.         | `reassign` sets `state='backlog'` if it was `now`, with a `demote` event reason `reassigned`.                                                                                                                                                                                                                        |
+| R9  | The calendar is opt-in, per item.               | An item is on the calendar only while `calendar_uid` is set. `POST /items/:id/calendar` puts it there and needs a `due_at` (else `needs_due`); `DELETE /items/:id/calendar` takes it off. While it is on, changing `due_at` rewrites the VEVENT and clearing `due_at` takes it off.                                  |
+| R10 | Guests only touch `scope='all'`.                | All handlers filter by scope for `role='guest'`.                                                                                                                                                                                                                                                                     |
+| R11 | Now goes stale.                                 | A `now` item with no event for `prefs.now_stale_days` days (default 3, 1..30) is `stale`: `/review/next` returns it ahead of backlog items until it is kept, demoted, completed, or dropped.                                                                                                                         |
+| R12 | Direct captures need a sorting decision.        | `/review/next?mode=recent` returns backlog items captured from web, share, or Shortcut in the last 7 days when no `reviewed`, `promoted`, or `split` event follows the latest creation/reassignment boundary. Reassignment starts a new boundary for the recipient. Automatic spawn/split/repeat items are excluded. |
 
 Demote reasons: `blocked`, `not_today`, `wrong_size`, `swapped`, `reassigned`.
 
@@ -154,28 +155,33 @@ choices as any other item, and records which one.
 
 Written on every transition. `payload` fields listed per type.
 
-| type                                    | payload                                          |
-| --------------------------------------- | ------------------------------------------------ |
-| `created`                               | `{source: 'web'                                  | 'shortcut' | 'share' | 'spawn' | 'split', due_at?, assignee?}` |
-| `edited`                                | `{changed: [field,...]}`                         |
-| `claimed`                               | `{from: 'anyone'}`                               |
-| `reassigned`                            | `{from, to}`                                     |
-| `marked_look` / `unmarked_look`         | `{}`                                             |
-| `promoted`                              | `{swap_out?: item_id}`                           |
-| `demoted`                               | `{reason}`                                       |
-| `completed`                             | `{found?, spawned?: item_id[], minutes_in_now}`  |
-| `dropped`                               | `{reason?, into?: item_id[]}`                    |
-| `restored`                              | `{}`                                             |
-| `split`                                 | `{into: item_id[]}`                              |
-| `calendar_written` / `calendar_deleted` | `{uid}`                                          |
-| `calendar_error`                        | `{message}`                                      |
-| `promote_rejected`                      | `{code}` (the 409 code; feeds `cap_hit_rate`)    |
-| `reviewed`                              | `{state}` (`backlog` or `now` at the time)       |
-| `started`                               | `{}` (a Now item's clock was started; R11 touch) |
+| type                                    | payload                                                                                             |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `created`                               | `{source, due_at?, assignee?}`; source is `web`, `shortcut`, `share`, `spawn`, `split`, or `repeat` |
+| `edited`                                | `{changed: [field,...]}`                                                                            |
+| `claimed`                               | `{from: 'anyone'}`                                                                                  |
+| `reassigned`                            | `{from, to}`                                                                                        |
+| `marked_look` / `unmarked_look`         | `{}`                                                                                                |
+| `promoted`                              | `{swap_out?: item_id}`                                                                              |
+| `demoted`                               | `{reason}`                                                                                          |
+| `completed`                             | `{found?, spawned?: item_id[], minutes_in_now}`                                                     |
+| `dropped`                               | `{reason?, into?: item_id[]}`                                                                       |
+| `restored`                              | `{}`                                                                                                |
+| `split`                                 | `{into: item_id[]}`                                                                                 |
+| `calendar_written` / `calendar_deleted` | `{uid}`                                                                                             |
+| `calendar_error`                        | `{message}`                                                                                         |
+| `promote_rejected`                      | `{code}` (the 409 code; feeds `cap_hit_rate`)                                                       |
+| `reviewed`                              | `{state}` (`backlog` or `now` at the time)                                                          |
+| `started`                               | `{}` (a Now item's clock was started; R11 touch)                                                    |
 
 `reviewed` and `started` change no state. They exist so that "I looked at
 this and decided to keep it" and "I began" both count as touching the item,
-which is what R11 and `/review/next` measure.
+which is what R11 and aging Review measure. `reviewed` is also an explicit
+sorting decision for R12. A successful `split` is a sorting decision for the
+original; split-off children, spawned follow-ups, and repeated copies do not
+enter recent capture sorting. Edits, size choices, claims, merely opening a
+queue, and canceled dialogs are not decisions. A successful promotion leaves
+recent sorting by state and remains decided if it is later demoted.
 `created.assignee` is written only when the item was captured for someone other than the actor. It records who the item was _for at the time_, which is what §14 reads; the `items.assignee` column has since moved on.
 
 ## 7. API
@@ -268,13 +274,20 @@ POST  /ai/draft-items       {purpose: 'look_followups' | 'split', text, context?
                                          proposes items; writes nothing
                                          → {items: [{title, note, size}], model}
 
-GET   /review/next?assignee=me|anyone
-      → the next item that needs a decision, or null, plus `remaining`:
-        first any stale Now item (R11; assignee=me only, since Now has an
-        owner), oldest promoted first, then backlog items for that assignee
+GET   /review/next?assignee=me|anyone&mode=aging|recent
+      → {mode, item, remaining}; item is the next item that needs a decision
+        or null. `remaining` counts only the named mode and assignee queue.
+        mode defaults to `aging` for compatibility.
+        aging: first any stale Now item (R11; assignee=me only, since Now has
+        an owner), oldest promoted first, then backlog items for that assignee
         not touched in the last 7 days, oldest first. "Touched" = any event,
         including `reviewed`. The item carries the same derived fields as
         view=now.
+        recent: backlog items whose `created.source` is web, share, or
+        shortcut, created in the last 7 days, with no sorting decision after
+        the latest creation/reassignment boundary, oldest first. The bounded
+        window prevents a historical migration queue; items receive no hidden
+        processed marker when they age out and may enter aging Review normally.
 
 GET   /digest
       → {body}                           what the daily digest (§15) would say
@@ -340,7 +353,7 @@ One PWA served by the Worker. Per-user prefs from `/me` drive layout.
 
 1. **Now** — the actor's Now items (cap shown as `n/5`), oldest promotion first. Each card says how long it has been in Now, and a stale one (R11) says so and links to Review. Looks are visually distinct and show the 15-minute rule inline; a look in Now has a **Start** button that calls `/start` and then shows a live 15-minute countdown from `started_at`, and when it runs out the card says so and leads to Complete. One item can be pinned as the thing being done right now (`prefs.focus_item`); it renders first, in its own slot, and the pin clears itself when the item leaves Now. Tapping the cap badge opens the Now settings: `now_cap` and `now_stale_days`. Actions: complete, demote (reason picker), start (looks), focus, open.
 2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's. A sort control offers oldest first (the default), newest first, due soonest, and quickest first; undated and unsized items sort last, and age is always the tiebreak. The choice is stored as `prefs.backlog_sort` so it follows the person between devices. Ordering is a display choice the screen makes over the whole view the API returned, not a rule the API enforces. Actions: promote (size picker if unsized; swap dialog on `now_full`), mark-look, claim, reassign, drop.
-3. **Review** — calls `/review/next` in a loop. One item on screen. Shows count remaining and a Mine / Anyone chip. For a backlog item, five buttons: keep / promote / look / split / drop; keep calls `/keep`. For a stale Now item (R11) the card says how long it has sat in Now and the buttons are: still on it (`/keep`) / demote (reason picker) / look / split / drop.
+3. **Review** — has separate Recent captures and Aging items modes and calls `/review/next` in a loop. One item on screen. Shows the selected mode's count remaining and a Mine / Anyone chip. Now links directly to Recent captures with the actor's count. A recent backlog capture offers Do soon (normal promotion), Keep for later (`/keep`), Look, Split, and Drop. Aging backlog items use the same actions labeled promote / keep / look / split / drop. For a stale Now item (R11) the card says how long it has sat in Now and the buttons are: still on it (`/keep`) / demote (reason picker) / look / split / drop. Loading and request failures remain distinct from an empty queue; a repeated item after a successful action is shown as an error rather than a false completion.
 4. **Done** — completed and dropped items, last 30 days, with a link to **Patterns**. A dropped item's detail page can restore it to the backlog.
 5. **Patterns** — renders `/stats` in plain language: the counts, median time in Now, cap hit rate, demote reasons as a bar list, look conversion, backlog age; 7 and 30 day windows; per-person for members. Text and CSS bars, no chart library. This is the only place the event log is read back, and the reason it is kept.
 6. **Inbox** — see §14.5. Also hosts the digest setting (§15).
@@ -391,6 +404,9 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - `/stats` returns non-null numbers after ten transitions.
 - A Now item with no event for `now_stale_days` days is returned by `/review/next` before any backlog item and carries `stale: true`; `POST /keep` on it makes `/review/next` move on.
 - `POST /keep` on a backlog item stops `/review/next` returning it for another 7 days.
+- A new web, share, or Shortcut capture is immediately returned by `/review/next?mode=recent`, even when it already has an assignee and size. Keep removes it across reloads without removing it from Backlog.
+- Recent capture sorting excludes automatic spawn, split, and repeat output. Its 7-day window does not mark older backlog items processed; reassignment resets the decision boundary so the current recipient sees the handoff.
+- Recent and aging responses name their mode and count only that queue. The daily digest's review segment continues to use aging Review only.
 - `POST /start` on a look in Now sets `started_at` on `view=now`; on a backlog item it returns `invalid_transition`.
 - Completing with `repeat: {after_days: 7}` creates a backlog item with the same title and assignee, `spawned_from` the original, `due_at` seven days out, and a `created{source:'repeat'}` event.
 - `/stats.counts.reviewed` increments on `POST /keep`.
@@ -557,11 +573,11 @@ is to keep the system in view, not to schedule the reader's day.
 The body is assembled from the segments that apply, in this order, joined by
 ". ":
 
-| segment        | wording                                                                               |
-| -------------- | ------------------------------------------------------------------------------------- |
-| Now            | `Now: 3` / `Now: 3, 1 stale for 5 days` / `Now: 1`                                    |
-| review         | `2 waiting for a decision` (stale Now + backlog untouched 7 days, per `/review/next`) |
-| done this week | `4 done this week` (completed in the last 7 days, by anyone, for the actor's items)   |
+| segment        | wording                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Now            | `Now: 3` / `Now: 3, 1 stale for 5 days` / `Now: 1`                                                                |
+| review         | `2 waiting for a decision` (aging mode only: stale Now + backlog untouched 7 days, per `/review/next?mode=aging`) |
+| done this week | `4 done this week` (completed in the last 7 days, by anyone, for the actor's items)                               |
 
 A stale count names the oldest one's days untouched. When Now is empty and
 nothing is waiting, there is no digest at all, whatever was done this week:

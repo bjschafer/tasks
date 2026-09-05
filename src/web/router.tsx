@@ -9,7 +9,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 export type Route =
   | { name: "now" }
   | { name: "backlog" }
-  | { name: "review" }
+  | { name: "review"; mode: "aging" | "recent" }
   | { name: "done" }
   | { name: "patterns" }
   | { name: "item"; id: string }
@@ -21,7 +21,8 @@ export type Route =
 function parse(pathname: string): Route {
   if (pathname === "/") return { name: "now" };
   if (pathname === "/backlog") return { name: "backlog" };
-  if (pathname === "/review") return { name: "review" };
+  if (pathname === "/review") return { name: "review", mode: "aging" };
+  if (pathname === "/review/recent") return { name: "review", mode: "recent" };
   if (pathname === "/done") return { name: "done" };
   if (pathname === "/patterns") return { name: "patterns" };
   if (pathname === "/add") return { name: "add" };

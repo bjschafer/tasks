@@ -223,11 +223,13 @@ export interface SplitResponse {
 export interface EventsResponse {
   events: ItemEvent[];
 }
+export type ReviewMode = "aging" | "recent";
 /**
- * The next item that needs a decision: stale Now items first (R11), then
- * backlog items untouched for 7 days, oldest first. `remaining` counts both.
+ * The next item that needs a decision in the requested queue. `mode` makes
+ * the count's meaning explicit so aging and recent totals are never mixed.
  */
 export interface ReviewNextResponse {
+  mode: ReviewMode;
   item: Item | null;
   remaining: number;
 }

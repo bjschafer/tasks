@@ -1,8 +1,10 @@
-import { ANYONE } from "../shared/api";
+import { ANYONE, type ReviewMode } from "../shared/api";
 import { type AppContext, type ItemRow, type UserRow, mapItem } from "./db";
+import { badRequest } from "./errors";
 import { attachNowMeta, staleDaysFor } from "./now-meta";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const REVIEW_MODES: readonly ReviewMode[] = ["aging", "recent"];
 
 /** Backlog items for `assignee`, untouched for 7 days, oldest created first.
  * Shared by both review/next branches (spec §7.2). */
@@ -59,23 +61,81 @@ export async function reviewQueueForMe(env: Env, user: UserRow): Promise<ItemRow
   return [...stale, ...backlog];
 }
 
+/**
+ * Direct captures from the last seven days that have not received a sorting
+ * decision since their latest assignment. This is deliberately based on the
+ * event stream, not missing metadata: a fully-sized capture still needs a
+ * decision, while an edit or size choice does not make one for the user.
+ *
+ * `rowid` supplies an insertion-order boundary for reassignment. A handoff
+ * therefore becomes visible to the recipient even if the previous assignee
+ * had already reviewed the item. Successful review, promotion, or split are
+ * decisions. Completed/dropped items and successfully promoted items also
+ * leave by state; retaining `promoted` here prevents a recently demoted item
+ * from re-entering this capture queue.
+ *
+ * Spawned, split-off, and repeated items are excluded by source so automatic
+ * workflow output does not become a mandatory capture-sorting chore.
+ */
+async function recentCaptures(env: Env, user: UserRow, assignee: string): Promise<ItemRow[]> {
+  const conditions = [
+    "items.state = 'backlog'",
+    "items.assignee = ?",
+    "created.type = 'created'",
+    "created.at >= ?",
+    "json_extract(created.payload, '$.source') IN ('web', 'shortcut', 'share')",
+    `NOT EXISTS (
+      SELECT 1 FROM item_events decision
+      WHERE decision.item_id = items.id
+        AND decision.type IN ('reviewed', 'promoted', 'split')
+        AND decision.rowid > COALESCE(
+          (SELECT MAX(boundary.rowid) FROM item_events boundary
+           WHERE boundary.item_id = items.id AND boundary.type = 'reassigned'),
+          created.rowid
+        )
+    )`,
+  ];
+  const params: unknown[] = [assignee, new Date(Date.now() - SEVEN_DAYS_MS).toISOString()];
+  if (user.role === "guest") conditions.push("items.scope = 'all'");
+
+  const { results } = await env.DB.prepare(
+    `SELECT items.* FROM items
+     JOIN item_events created ON created.item_id = items.id
+     WHERE ${conditions.join(" AND ")}
+     ORDER BY created.at ASC, created.rowid ASC`,
+  )
+    .bind(...params)
+    .all<ItemRow>();
+  return results;
+}
+
 export async function reviewNext(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const assigneeParam = c.req.query("assignee") ?? "me";
+  const modeParam = c.req.query("mode") ?? "aging";
+  if (!(REVIEW_MODES as readonly string[]).includes(modeParam)) {
+    throw badRequest("invalid review mode");
+  }
+  const mode = modeParam as ReviewMode;
 
-  // Now always has an owner (R2), so the "anyone" queue is backlog only.
-  const rows =
-    assigneeParam === "anyone"
-      ? await untouchedBacklog(env, user, ANYONE)
-      : await reviewQueueForMe(env, user);
+  let rows: ItemRow[];
+  if (mode === "recent") {
+    rows = await recentCaptures(env, user, assigneeParam === "anyone" ? ANYONE : user.email);
+  } else {
+    // Now always has an owner (R2), so the "anyone" aging queue is backlog only.
+    rows =
+      assigneeParam === "anyone"
+        ? await untouchedBacklog(env, user, ANYONE)
+        : await reviewQueueForMe(env, user);
+  }
 
   const [first] = rows;
   if (!first) {
-    return c.json({ item: null, remaining: 0 });
+    return c.json({ mode, item: null, remaining: 0 });
   }
 
   const item = mapItem(first);
   await attachNowMeta(env, [item], staleDaysFor(user));
-  return c.json({ item, remaining: rows.length });
+  return c.json({ mode, item, remaining: rows.length });
 }

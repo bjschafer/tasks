@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DemoteReason, Item, RepeatInput, SpawnInput } from "../../shared/api";
 import { FOCUS_ITEM_PREF } from "../../shared/api";
 import { useApp } from "../App";
-import { completeItem, demoteItem, getItems } from "../api";
+import { completeItem, demoteItem, getItems, reviewNext } from "../api";
 import { CaptureForm } from "../components/CaptureForm";
 import { CompleteDialog } from "../components/CompleteDialog";
 import { ItemCard } from "../components/ItemCard";
@@ -17,6 +17,7 @@ export function Now() {
   const { me, refreshMe, reportError, setPref } = useApp();
   const { route } = useRouter();
   const { data, loading, refetch } = usePolling(() => getItems({ view: "now" }), []);
+  const { data: recentReview } = usePolling(() => reviewNext("me", "recent"), []);
   const [demoteTarget, setDemoteTarget] = useState<Item | null>(null);
   const [completeTarget, setCompleteTarget] = useState<Item | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -131,6 +132,10 @@ export function Now() {
           </button>
         </div>
       </header>
+      <Link to="/review/recent" className="recent-review-entry">
+        <span>Sort recent captures</span>
+        {recentReview && <span className="cap-badge">{recentReview.remaining}</span>}
+      </Link>
       {captureOpen && (
         <section className="now-capture" aria-label="Capture a thought">
           <CaptureForm key={me.email} />

@@ -161,7 +161,7 @@ function Screens() {
     case "backlog":
       return <Backlog />;
     case "review":
-      return <Review />;
+      return <Review key={route.mode} mode={route.mode} />;
     case "done":
       return <Done />;
     case "patterns":

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Item, Me, PromoteResponse } from "../src/shared/api";
 
 /**
- * Review screen (spec §10 item 3, §7.2). Two branches:
+ * Review screen (spec §10 item 3, §7.2). Three branches:
  *
  * - Backlog: fully real. 7-day backdating is not possible through the API
  *   (§7.2's "untouched" window is fixed, not a pref), so there is no way to
@@ -15,6 +15,8 @@ import type { Item, Me, PromoteResponse } from "../src/shared/api";
  *   item is seeded and GET /review/next is intercepted to hand it back
  *   decorated with `stale: true`; the "Still on it" click still calls the
  *   real API, so /keep itself is exercised end to end.
+ * - Recent captures: a real share capture is shown through an intercepted
+ *   recent response, while its Keep action calls the real API.
  *
  * Runs serial, like flows.spec.ts, and does not touch Now beyond the one
  * item it seeds: another spec owns clearing/filling it.
@@ -66,7 +68,10 @@ test.afterAll(async ({ request }) => {
 
 test("the Mine/Anyone chips switch the review queue", async ({ page, request }) => {
   const title = `Review chip check ${Date.now()}`;
-  await api(request, "/items", { method: "POST", data: { title, source: "web" } });
+  const created = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title, source: "web" },
+  });
 
   await page.goto("/review");
   await expect(page.getByRole("heading", { name: "Review", level: 1 })).toBeVisible();
@@ -84,6 +89,57 @@ test("the Mine/Anyone chips switch the review queue", async ({ page, request }) 
   await anyoneRequest;
   await expect(anyoneChip).toHaveAttribute("aria-pressed", "true");
   await expect(mineChip).toHaveAttribute("aria-pressed", "false");
+
+  // Leave this direct capture out of the new recent queue for later tests.
+  await api(request, `/items/${created.id}/keep`, { method: "POST" });
+});
+
+test("Now opens recent capture sorting and Keep for later advances it", async ({
+  page,
+  request,
+}) => {
+  const title = `Recent capture ${Date.now()}`;
+  const created = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title, source: "share" },
+  });
+
+  await page.goto("/");
+  const entry = page.getByRole("link", { name: /Sort recent captures/ });
+  await expect(entry).toBeVisible();
+
+  let recentCalls = 0;
+  await page.route("**/api/v1/review/next?**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get("mode") !== "recent") return route.continue();
+    recentCalls += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        mode: "recent",
+        item: recentCalls === 1 ? created : null,
+        remaining: recentCalls === 1 ? 1 : 0,
+      }),
+    });
+  });
+
+  await entry.click();
+  await expect(page).toHaveURL(/\/review\/recent$/);
+  await expect(page.getByRole("link", { name: "Recent captures" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByRole("heading", { name: title, level: 2 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Do soon" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Keep for later" })).toBeVisible();
+
+  const keepRequest = page.waitForRequest(
+    (req) => req.url().endsWith(`/items/${created.id}/keep`) && req.method() === "POST",
+  );
+  await page.getByRole("button", { name: "Keep for later" }).click();
+  await keepRequest;
+  await expect(page.getByText("No recent captures need sorting.", { exact: false })).toBeVisible();
 });
 
 test("a stale Now item offers still-on-it, and keep calls the real API", async ({
@@ -110,7 +166,7 @@ test("a stale Now item offers still-on-it, and keep calls the real API", async (
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ item: staleItem, remaining: 1 }),
+      body: JSON.stringify({ mode: "aging", item: staleItem, remaining: 1 }),
     }),
   );
 
@@ -135,6 +191,7 @@ test("a stale Now item offers still-on-it, and keep calls the real API", async (
   await keepRequest;
 
   // The mocked route keeps handing back the same id; Review's safety net
-  // against a non-advancing queue takes over and shows the empty state.
-  await expect(page.locator(".empty-state")).toBeVisible();
+  // reports the failed advance rather than claiming the queue is empty.
+  await expect(page.getByText("Could not load the next item.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Nothing needs an aging review.", { exact: false })).toHaveCount(0);
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DemoteReason, Item } from "../../shared/api";
+import type { DemoteReason, Item, ReviewMode } from "../../shared/api";
 import { useApp } from "../App";
 import { demoteItem, dropItem, keepItem, markLook, reviewNext } from "../api";
 import { DropDialog } from "../components/DropDialog";
@@ -20,34 +20,35 @@ type Assignee = "me" | "anyone";
 let lastAssignee: Assignee = "me";
 
 /**
- * GET /review/next returns stale Now items (R11) first, then untouched
- * backlog items, one at a time; it stops returning an item once it has been
- * kept, demoted, completed, or dropped. There is no client-side "skip" any
- * more, only a safety net: if the API ever repeats the same id back to back,
- * stop rather than loop forever.
+ * Both review queues return one item at a time and advance only after an
+ * explicit action. There is no client-side "skip", only a safety net: if the
+ * API repeats the same id after a successful action, show an error rather
+ * than claiming the queue is empty or looping forever.
  */
-export function Review() {
+export function Review({ mode }: { mode: ReviewMode }) {
   const { personName, refreshMe, reportError } = useApp();
   const [assignee, setAssigneeState] = useState<Assignee>(lastAssignee);
   const [current, setCurrent] = useState<Item | null>(null);
   const [remaining, setRemaining] = useState(0);
   const [done, setDone] = useState(false);
-  // Only the very first fetch shows a loading state; later ones keep the
-  // current card on screen until the next one arrives, so nothing flashes.
-  const [initialised, setInitialised] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [dropTarget, setDropTarget] = useState<Item | null>(null);
   const [splitTarget, setSplitTarget] = useState<Item | null>(null);
   const [demoting, setDemoting] = useState(false);
   const lastSeenId = useRef<string | null>(null);
+  const requestId = useRef(0);
 
   const fetchNext = useCallback(
-    (mode: Assignee) => {
-      reviewNext(mode)
+    (owner: Assignee, queue: ReviewMode) => {
+      const thisRequest = ++requestId.current;
+      reviewNext(owner, queue)
         .then((res) => {
+          if (thisRequest !== requestId.current) return;
           if (res.item && res.item.id === lastSeenId.current) {
             setCurrent(null);
-            setDone(true);
-            setRemaining(0);
+            setDone(false);
+            setLoadError(true);
             return;
           }
           lastSeenId.current = res.item?.id ?? null;
@@ -55,32 +56,60 @@ export function Review() {
           setDone(!res.item);
           setRemaining(res.remaining);
         })
-        .catch((err: unknown) => reportError(err))
-        .finally(() => setInitialised(true));
+        .catch((err: unknown) => {
+          if (thisRequest !== requestId.current) return;
+          setCurrent(null);
+          setDone(false);
+          setLoadError(true);
+          reportError(err);
+        })
+        .finally(() => {
+          if (thisRequest === requestId.current) setLoading(false);
+        });
     },
     [reportError],
   );
 
   useEffect(() => {
-    fetchNext(assignee);
-  }, [assignee, fetchNext]);
+    fetchNext(assignee, mode);
+  }, [assignee, mode, fetchNext]);
 
-  const setAssignee = (mode: Assignee) => {
-    lastAssignee = mode;
+  const setAssignee = (owner: Assignee) => {
+    if (owner === assignee) return;
+    requestId.current += 1;
     lastSeenId.current = null;
-    setAssigneeState(mode);
+    setCurrent(null);
+    setDone(false);
+    setRemaining(0);
+    setLoading(true);
+    setLoadError(false);
+    lastAssignee = owner;
+    setAssigneeState(owner);
+  };
+
+  const advance = () => {
+    setCurrent(null);
+    setLoading(true);
+    setLoadError(false);
+    fetchNext(assignee, mode);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    setLoadError(false);
+    fetchNext(assignee, mode);
   };
 
   const promote = usePromoteFlow(reportError, () => {
     refreshMe();
-    fetchNext(assignee);
+    advance();
   });
 
   const handleKeep = async () => {
     if (!current) return;
     try {
       await keepItem(current.id);
-      fetchNext(assignee);
+      advance();
     } catch (err) {
       reportError(err);
     }
@@ -93,7 +122,7 @@ export function Review() {
       const updated = await markLook(current.id);
       // A Now item is already where it needs to be; only a backlog look
       // goes through the promote flow.
-      if (wasNow) fetchNext(assignee);
+      if (wasNow) advance();
       else promote.start(updated);
     } catch (err) {
       reportError(err);
@@ -106,7 +135,7 @@ export function Review() {
     try {
       await demoteItem(current.id, { reason });
       refreshMe();
-      fetchNext(assignee);
+      advance();
     } catch (err) {
       reportError(err);
     }
@@ -118,22 +147,14 @@ export function Review() {
     setDropTarget(null);
     try {
       await dropItem(target.id, { reason });
-      fetchNext(assignee);
+      advance();
     } catch (err) {
       reportError(err);
     }
   };
 
-  if (!initialised) {
-    return (
-      <div className="screen">
-        <h1>Review</h1>
-        <p className="empty-state">Loading…</p>
-      </div>
-    );
-  }
-
   const isNow = current?.state === "now";
+  const isRecent = mode === "recent";
 
   return (
     <div className="screen review-screen">
@@ -141,6 +162,14 @@ export function Review() {
         <h1>Review</h1>
         <span className="cap-badge">{remaining} left</span>
       </header>
+      <div className="chip-row review-mode-row" aria-label="Review mode">
+        <Link to="/review/recent" className={isRecent ? "chip active" : "chip"} current={isRecent}>
+          Recent captures
+        </Link>
+        <Link to="/review" className={!isRecent ? "chip active" : "chip"} current={!isRecent}>
+          Aging items
+        </Link>
+      </div>
       {/* Always visible, even on the empty state: nothing for me does not
           mean nothing for anyone. */}
       <div className="chip-row">
@@ -161,10 +190,21 @@ export function Review() {
           Anyone
         </button>
       </div>
-      {done || !current ? (
+      {loading && !current ? (
+        <p className="empty-state">Loading…</p>
+      ) : loadError ? (
+        <div className="empty-state">
+          <p>Could not load the next item. Nothing was marked as decided.</p>
+          <button type="button" className="secondary" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      ) : done || !current ? (
         <p className="empty-state">
-          Nothing needs a decision. Stale Now items and backlog items nobody has touched for a week
-          show up here. In the meantime, the <Link to="/backlog">backlog</Link> has everything.
+          {isRecent
+            ? "No recent captures need sorting. "
+            : "Nothing needs an aging review. Stale Now items and backlog items nobody has touched for a week show up here. "}
+          The <Link to="/backlog">backlog</Link> still has everything.
         </p>
       ) : (
         <>
@@ -182,7 +222,12 @@ export function Review() {
               </p>
             )}
           </div>
-          {isNow && <p className="review-caption">This has been sitting in Now. Still doing it?</p>}
+          {isRecent && (
+            <p className="review-caption">Recently captured. What should happen next?</p>
+          )}
+          {!isRecent && isNow && (
+            <p className="review-caption">This has been sitting in Now. Still doing it?</p>
+          )}
           {/* Promote/Still-on-it is the decision, so it is the only loud one;
               the rest are the ways of not deciding yet. */}
           <div className="review-actions">
@@ -214,11 +259,11 @@ export function Review() {
                   className="review-primary"
                   onClick={() => promote.start(current)}
                 >
-                  Promote
+                  {isRecent ? "Do soon" : "Promote"}
                 </button>
                 <div className="review-secondary">
                   <button type="button" className="secondary" onClick={() => void handleKeep()}>
-                    Keep
+                    {isRecent ? "Keep for later" : "Keep"}
                   </button>
                   <button type="button" className="secondary" onClick={() => void handleLook()}>
                     Look
@@ -262,7 +307,7 @@ export function Review() {
         item={splitTarget}
         onDone={() => {
           setSplitTarget(null);
-          fetchNext(assignee);
+          advance();
         }}
         onClose={() => setSplitTarget(null)}
         onError={reportError}

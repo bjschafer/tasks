@@ -26,6 +26,12 @@ describe("buildDigest wording (spec §15.1)", () => {
     expect(await buildDigest(env, user)).toBeNull();
   });
 
+  it("does not mix fresh capture sorting into the aging review segment", async () => {
+    const user = await ensureUser(BRAXTON);
+    await api("POST", "/items", { title: "fresh capture" }, await as(BRAXTON));
+    expect(await buildDigest(env, user)).toBeNull();
+  });
+
   it("Now only", async () => {
     const user = await ensureUser(BRAXTON);
     const create = await api("POST", "/items", { title: "in now", size: "15m" }, await as(BRAXTON));
