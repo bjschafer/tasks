@@ -19,6 +19,9 @@ import type { Item, ItemDetailResponse, ItemsResponse } from "../src/shared/api"
 const API = "/api/v1";
 
 test.describe.configure({ mode: "serial" });
+// Tests that stub a frontend request need it to reach Playwright rather than
+// the PWA's network-only service worker.
+test.use({ serviceWorkers: "block" });
 
 async function api<T>(
   request: APIRequestContext,
@@ -132,6 +135,50 @@ test("a picker closes on a tap outside it", async ({ page, request }) => {
   // Top-left of the viewport is backdrop for every dialog in the app.
   await page.mouse.click(8, 8);
   await expect(page.locator("dialog[open]")).toHaveCount(0);
+});
+
+test("split suggestions appear first in a readable title field", async ({ page, request }) => {
+  const title = `List tires ${Date.now()}`;
+  const item = await api<Item>(request, "/items", {
+    method: "POST",
+    data: {
+      title,
+      note: "Need a picture with a coin to show tread depth",
+      source: "web",
+    },
+  });
+
+  await page.route("**/api/v1/ai/draft-items", async (route) => {
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            title: "Take tire tread photo with a coin",
+            note: "Show the tread depth clearly",
+            size: "15m",
+          },
+        ],
+        model: "test-model",
+      },
+    });
+  });
+
+  await page.goto(`/items/${item.id}`);
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+
+  // A pre-existing manual row used to keep the newly appended AI row below
+  // the fold, making a successful request look like it did nothing.
+  await dialog.getByRole("button", { name: "Add another" }).click();
+  await dialog.getByRole("button", { name: "Suggest a split" }).click();
+
+  await expect(dialog.getByRole("status")).toHaveText("Added 1 suggestion.");
+  const suggestedTitle = dialog.locator(".draft-row-title").first();
+  await expect(suggestedTitle).toHaveValue("Take tire tread photo with a coin");
+
+  const titleBox = await suggestedTitle.boundingBox();
+  if (!titleBox) throw new Error("the suggested title is not visible");
+  expect(titleBox.width).toBeGreaterThanOrEqual(240);
 });
 
 test("a card's other actions live behind More", async ({ page, request }) => {

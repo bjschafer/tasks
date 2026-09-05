@@ -618,25 +618,36 @@ textarea {
 }
 
 .draft-row-main {
-  display: flex;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
 }
 
 .draft-row-main input[type="checkbox"] {
+  grid-column: 1;
+  grid-row: 1;
   min-height: auto;
   width: 20px;
   height: 20px;
-  flex: none;
 }
 
 .draft-row-title {
-  flex: 1;
+  grid-column: 2 / -1;
+  grid-row: 1;
   min-width: 0;
 }
 
+.draft-row-main select {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  width: 100%;
+}
+
 .draft-row-remove {
-  flex: none;
+  grid-column: 3;
+  grid-row: 2;
 }
 
 .draft-row-note {
@@ -780,6 +791,10 @@ dialog.picker-dialog {
   overflow-y: auto;
 }
 
+dialog.draft-dialog {
+  width: min(680px, calc(100vw - 32px));
+}
+
 dialog.picker-dialog::backdrop {
   background: rgba(0, 0, 0, 0.5);
 }
@@ -813,6 +828,10 @@ dialog.picker-dialog::backdrop {
 .picker-hint {
   color: var(--text-dim);
   font-size: 0.85em;
+}
+
+.suggestion-status {
+  margin: -6px 0 0;
 }
 
 .picker-cancel {

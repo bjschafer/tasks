@@ -20,6 +20,7 @@ export function SplitDialog({ item, onDone, onClose, onError }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<DraftRow[]>([]);
   const [suggesting, setSuggesting] = useState(false);
+  const [suggestionStatus, setSuggestionStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -30,6 +31,7 @@ export function SplitDialog({ item, onDone, onClose, onError }: Props) {
     if (item) {
       setRows([]);
       setSuggesting(false);
+      setSuggestionStatus(null);
       setSaving(false);
     }
   }, [item]);
@@ -38,16 +40,25 @@ export function SplitDialog({ item, onDone, onClose, onError }: Props) {
 
   const handleSuggest = async () => {
     setSuggesting(true);
+    setSuggestionStatus(null);
     try {
       const res = await draftItems({
         purpose: "split",
         text: `${item.title}\n\n${item.note}`,
       });
-      setRows((prev) => [
-        ...prev,
-        ...res.items.map((d) => draftRow({ title: d.title, note: d.note, size: d.size ?? "15m" })),
-      ]);
+      const suggested = res.items.map((d) =>
+        draftRow({ title: d.title, note: d.note, size: d.size ?? "15m" }),
+      );
+      // Keep suggestions at the top, where they are visible without scrolling
+      // past any manual rows the user already added.
+      setRows((prev) => [...suggested, ...prev]);
+      setSuggestionStatus(
+        suggested.length > 0
+          ? `Added ${suggested.length} suggestion${suggested.length === 1 ? "" : "s"}.`
+          : "No suggestions found. Add items manually or try again.",
+      );
     } catch (err) {
+      setSuggestionStatus("Suggestions failed. Add items manually or try again.");
       onError(err);
     } finally {
       setSuggesting(false);
@@ -71,7 +82,7 @@ export function SplitDialog({ item, onDone, onClose, onError }: Props) {
   };
 
   return (
-    <dialog ref={ref} className="picker-dialog" onClose={onClose}>
+    <dialog ref={ref} className="picker-dialog draft-dialog" onClose={onClose}>
       <form onSubmit={(e) => void handleSubmit(e)}>
         <h2>Split this item</h2>
         <p className="dialog-item-title">{item.title}</p>
@@ -84,6 +95,9 @@ export function SplitDialog({ item, onDone, onClose, onError }: Props) {
         >
           {suggesting ? "Thinking…" : "Suggest a split"}
         </button>
+        {suggestionStatus && (
+          <output className="picker-hint suggestion-status">{suggestionStatus}</output>
+        )}
         <DraftList rows={rows} onChange={setRows} />
         <div className="dialog-actions">
           <button type="button" className="secondary" onClick={onClose}>
