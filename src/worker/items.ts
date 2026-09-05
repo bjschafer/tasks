@@ -304,8 +304,8 @@ async function attachDropReasons(env: Env, items: Item[]): Promise<void> {
   const reasons = new Map<string, string>();
   for (const row of results) {
     const payload = JSON.parse(row.payload) as { reason?: unknown };
-    // A split drops the original with reason "split"; the history renders that
-    // as the split it was, so it is not a reason to show here.
+    // Before split preserved the original, it dropped it with reason "split".
+    // Keep that historical representation out of the user-facing reason.
     if (typeof payload.reason !== "string" || payload.reason === "split") continue;
     reasons.set(row.item_id, payload.reason);
   }

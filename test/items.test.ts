@@ -161,7 +161,7 @@ describe("GET /items", () => {
     expect(byId.get(finishedItem.id)?.drop_reason).toBeUndefined();
   });
 
-  it("a split does not read as a drop reason", async () => {
+  it("a split keeps the original out of the done view", async () => {
     const parent = await api("POST", "/items", { title: "big job" }, await as(BRAXTON));
     const parentItem = (await parent.json()) as Item;
     const split = await api(
@@ -180,9 +180,11 @@ describe("GET /items", () => {
     const res = await api("GET", "/items?view=done", undefined, await as(BRAXTON));
     const { items } = (await res.json()) as ItemsResponse;
     const parentAfter = items.find((i) => i.id === parentItem.id);
-    expect(parentAfter?.state).toBe("dropped");
-    // The history renders this as the split it was, so there is no reason to show.
-    expect(parentAfter?.drop_reason).toBeNull();
+    expect(parentAfter).toBeUndefined();
+
+    const detail = await api("GET", `/items/${parentItem.id}`, undefined, await as(BRAXTON));
+    const activeParent = (await detail.json()) as Item;
+    expect(activeParent.state).toBe("backlog");
   });
 
   it("done view can be narrowed to one assignee", async () => {

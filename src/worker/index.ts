@@ -26,6 +26,7 @@ import {
   markLook,
   promote,
   reassign,
+  restore,
   split,
   start,
   unmarkLook,
@@ -59,6 +60,7 @@ api.post("/items/:id/keep", keep);
 api.post("/items/:id/start", start);
 api.post("/items/:id/complete", complete);
 api.post("/items/:id/drop", drop);
+api.post("/items/:id/restore", restore);
 api.post("/items/:id/split", split);
 api.post("/items/:id/calendar", addToCalendar);
 api.delete("/items/:id/calendar", removeFromCalendar);

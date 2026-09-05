@@ -213,11 +213,18 @@ export function describeEvent(evt: ItemEvent): string {
     }
     case "dropped": {
       const reason = payloadString(p, "reason");
+      // Older splits were represented as drops. Keep their history readable.
       if (reason === "split" && Array.isArray(p.into)) {
         return `Split into ${p.into.length} items`;
       }
       return reason ? `Dropped: ${reason}` : "Dropped";
     }
+    case "split":
+      return Array.isArray(p.into)
+        ? `Split off ${p.into.length} item${p.into.length === 1 ? "" : "s"}`
+        : "Split off additional work";
+    case "restored":
+      return "Restored to the backlog";
     case "calendar_written":
       return "Calendar event written";
     case "calendar_deleted":

@@ -117,7 +117,7 @@ Every state-changing handler writes the item update and its event row in a singl
 
 ## 5. State machine and rules
 
-States: `backlog` → `now` → `done`, with `dropped` reachable from `backlog` or `now`.
+States: `backlog` → `now` → `done`, with `dropped` reachable from `backlog` or `now` and restorable to `backlog`.
 
 Rules are enforced in the API. A client that violates one gets a `409` with a machine-readable code (§7.3). No rule is advisory.
 
@@ -165,6 +165,8 @@ Written on every transition. `payload` fields listed per type.
 | `demoted`                               | `{reason}`                                       |
 | `completed`                             | `{found?, spawned?: item_id[], minutes_in_now}`  |
 | `dropped`                               | `{reason?, into?: item_id[]}`                    |
+| `restored`                              | `{}`                                             |
+| `split`                                 | `{into: item_id[]}`                              |
 | `calendar_written` / `calendar_deleted` | `{uid}`                                          |
 | `calendar_error`                        | `{message}`                                      |
 | `promote_rejected`                      | `{code}` (the 409 code; feeds `cap_hit_rate`)    |
@@ -249,11 +251,13 @@ POST  /items/:id/complete   {found?, spawn?: {title, size, note?} | [...],
                                          200.
                                          → item + {spawned?, repeated?}
 POST  /items/:id/drop       {reason?}
+POST  /items/:id/restore                 dropped -> backlog
 POST  /items/:id/split      {items: [{title, size, note?}, ...]}  1..20 items
-                                         original -> dropped (reason 'split');
-                                         each child gets spawned_from=:id,
-                                         state backlog, assignee/scope inherited
-                                         → {item: original, items: [...children]}
+                                         original stays in its current state and
+                                         gets a split event; each new item gets
+                                         spawned_from=:id, state backlog, and
+                                         inherited assignee/scope
+                                         → {item: original, items: [...new items]}
 
 POST   /items/:id/calendar               puts the item on the shared calendar
                                          (R9); needs due_at, else needs_due.
@@ -337,7 +341,7 @@ One PWA served by the Worker. Per-user prefs from `/me` drive layout.
 1. **Now** — the actor's Now items (cap shown as `n/5`), oldest promotion first. Each card says how long it has been in Now, and a stale one (R11) says so and links to Review. Looks are visually distinct and show the 15-minute rule inline; a look in Now has a **Start** button that calls `/start` and then shows a live 15-minute countdown from `started_at`, and when it runs out the card says so and leads to Complete. One item can be pinned as the thing being done right now (`prefs.focus_item`); it renders first, in its own slot, and the pin clears itself when the item leaves Now. Tapping the cap badge opens the Now settings: `now_cap` and `now_stale_days`. Actions: complete, demote (reason picker), start (looks), focus, open.
 2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's. A sort control offers oldest first (the default), newest first, due soonest, and quickest first; undated and unsized items sort last, and age is always the tiebreak. The choice is stored as `prefs.backlog_sort` so it follows the person between devices. Ordering is a display choice the screen makes over the whole view the API returned, not a rule the API enforces. Actions: promote (size picker if unsized; swap dialog on `now_full`), mark-look, claim, reassign, drop.
 3. **Review** — calls `/review/next` in a loop. One item on screen. Shows count remaining and a Mine / Anyone chip. For a backlog item, five buttons: keep / promote / look / split / drop; keep calls `/keep`. For a stale Now item (R11) the card says how long it has sat in Now and the buttons are: still on it (`/keep`) / demote (reason picker) / look / split / drop.
-4. **Done** — completed and dropped items, last 30 days, with a link to **Patterns**.
+4. **Done** — completed and dropped items, last 30 days, with a link to **Patterns**. A dropped item's detail page can restore it to the backlog.
 5. **Patterns** — renders `/stats` in plain language: the counts, median time in Now, cap hit rate, demote reasons as a bar list, look conversion, backlog age; 7 and 30 day windows; per-person for members. Text and CSS bars, no chart library. This is the only place the event log is read back, and the reason it is kept.
 6. **Inbox** — see §14.5. Also hosts the digest setting (§15).
 7. **Add**, **Help**, and the item detail.
@@ -353,7 +357,7 @@ Complete-and-repeat: the complete dialog offers "do this again in" with a few pr
 
 Complete-a-look flow: required `found` field, then optional follow-ups (title + size + note each), either typed by hand or drafted by the model from `found` via `POST /ai/draft-items` and edited before submit.
 
-Split: available from Review and from the item detail page (backlog or now items only). Proposes a breakdown of the title + note via `POST /ai/draft-items`, editable, then `POST /items/:id/split` on confirm; the original is dropped and the children land in the backlog.
+Split: available from Review and from the item detail page (backlog or now items only). Proposes additional work to split off from the title + note via `POST /ai/draft-items`, editable, then `POST /items/:id/split` on confirm; the original stays active and the new items land in the backlog.
 
 Polling: refetch the active view every 30s and on focus.
 

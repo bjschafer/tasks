@@ -28,7 +28,7 @@ The user just spent a look (about 15 minutes) checking into something. Given wha
 
 const SPLIT_PROMPT = `You help run a household task list. Items have a short imperative title (at most 80 characters), an optional note, and ${SIZE_LINE}.
 
-Here is a block of text captured in a hurry. Break it into separate actionable tasks. Every distinct piece of work becomes its own item, including a main goal that has a prerequisite step (the prerequisite is its own item too). Keep each one self-contained, drop chatter, and keep any URLs in the note of the task they belong to. ${STYLE_LINE}`;
+Here is an existing task that will remain active. Identify separate, additional work that should be split off into its own actionable tasks. Do not repeat or restate the original task. Keep each new task self-contained, drop chatter, and keep any URLs in the note of the task they belong to. ${STYLE_LINE}`;
 
 const DRAFTED_ITEM_SCHEMA: Record<string, unknown> = {
   type: "object",

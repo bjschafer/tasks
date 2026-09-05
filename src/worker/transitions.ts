@@ -590,8 +590,38 @@ export async function drop(c: AppContext): Promise<Response> {
   return c.json(item);
 }
 
-/** Replaces one item with several: the original is dropped (reason "split"),
- * the children land in backlog carrying the original's assignee and scope. */
+/** Restores a dropped item to the backlog. Calendar membership is not restored:
+ * drop already removed the external event, and re-adding it stays explicit. */
+export async function restore(c: AppContext): Promise<Response> {
+  const env = c.env;
+  const user = c.get("user");
+  const id = requiredParam(c, "id");
+  const row = await getVisibleItemRow(env, id, user);
+
+  if (row.state !== "dropped") {
+    throw invalidTransition("item is not dropped");
+  }
+
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE items SET state = 'backlog', completed_at = NULL, updated_at = ? WHERE id = ?",
+    ).bind(now, id),
+    eventInsert(env, {
+      id: newId(),
+      item_id: id,
+      type: "restored",
+      actor: user.email,
+      at: now,
+      payload: {},
+    }),
+  ]);
+
+  return c.json(await reload(env, id));
+}
+
+/** Splits additional work off an item. The original stays active and the new
+ * items land in backlog carrying its assignee and scope. */
 export async function split(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
@@ -611,16 +641,14 @@ export async function split(c: AppContext): Promise<Response> {
 
   const now = new Date().toISOString();
   const statements = [
-    env.DB.prepare(
-      "UPDATE items SET state = 'dropped', completed_at = ?, updated_at = ? WHERE id = ?",
-    ).bind(now, now, id),
+    env.DB.prepare("UPDATE items SET updated_at = ? WHERE id = ?").bind(now, id),
     eventInsert(env, {
       id: newId(),
       item_id: id,
-      type: "dropped",
+      type: "split",
       actor: user.email,
       at: now,
-      payload: { reason: "split", into: childIds },
+      payload: { into: childIds },
     }),
   ];
 
@@ -650,13 +678,7 @@ export async function split(c: AppContext): Promise<Response> {
 
   await env.DB.batch(statements);
 
-  let item = await reload(env, id);
-  if (item.calendar_uid) {
-    const result = await writeThroughCalendar(env, item, user.email, "delete");
-    // Same as drop(): the split still succeeds if the calendar delete fails.
-    item = result.item;
-  }
-
+  const item = await reload(env, id);
   const items = await Promise.all(childIds.map((cid) => reload(env, cid)));
   return c.json({ item, items });
 }

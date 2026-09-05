@@ -17,8 +17,13 @@ async function eventsFor(id: string, actor = BRAXTON) {
 }
 
 describe("split", () => {
-  it("drops the original with reason split and into, and lands children in backlog", async () => {
-    const item = await createItem({ title: "big captured blob" });
+  it("keeps the original active, records the split, and lands new items in backlog", async () => {
+    const item = await createItem({
+      title: "big captured blob",
+      note: "keep this context",
+      size: "1h",
+      due_at: "2026-09-10",
+    });
     const res = await api(
       "POST",
       `/items/${item.id}/split`,
@@ -34,8 +39,14 @@ describe("split", () => {
     const body = (await res.json()) as SplitResponse;
 
     expect(body.item.id).toBe(item.id);
-    expect(body.item.state).toBe("dropped");
-    expect(body.item.completed_at).not.toBeNull();
+    expect(body.item).toMatchObject({
+      state: "backlog",
+      title: "big captured blob",
+      note: "keep this context",
+      size: "1h",
+      due_at: "2026-09-10",
+      completed_at: null,
+    });
 
     expect(body.items).toHaveLength(2);
     const titles = body.items.map((i) => i.title).sort();
@@ -50,9 +61,9 @@ describe("split", () => {
     expect(withNote?.note).toBe("first");
 
     const originalEvents = await eventsFor(item.id);
-    const dropped = originalEvents.find((e) => e.type === "dropped");
-    expect(dropped?.payload.reason).toBe("split");
-    expect(dropped?.payload.into).toEqual(expect.arrayContaining(body.items.map((i) => i.id)));
+    const split = originalEvents.find((e) => e.type === "split");
+    expect(split?.payload.into).toEqual(expect.arrayContaining(body.items.map((i) => i.id)));
+    expect(originalEvents.some((e) => e.type === "dropped")).toBe(false);
 
     for (const child of body.items) {
       const childEvents = await eventsFor(child.id);
@@ -66,6 +77,22 @@ describe("split", () => {
     const res = await api("POST", `/items/${item.id}/split`, { items: [] }, await as(BRAXTON));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "bad_request" });
+  });
+
+  it("keeps a Now item in Now", async () => {
+    const item = await createItem({ size: "15m" });
+    await api("POST", `/items/${item.id}/promote`, {}, await as(BRAXTON));
+
+    const res = await api(
+      "POST",
+      `/items/${item.id}/split`,
+      { items: [{ title: "separate work", size: "15m" }] },
+      await as(BRAXTON),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SplitResponse;
+    expect(body.item.state).toBe("now");
+    expect(body.item.promoted_at).not.toBeNull();
   });
 
   it("400 on a bad size", async () => {
@@ -126,7 +153,7 @@ describe("split", () => {
     expect(res.status).toBe(200);
   });
 
-  it("deletes the calendar event when the original was on the calendar", async () => {
+  it("keeps the original calendar event when splitting off work", async () => {
     const item = await createItem({ due_at: "2026-09-10", calendar: true });
     calendarCalls.length = 0;
     const res = await api(
@@ -137,7 +164,7 @@ describe("split", () => {
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as SplitResponse;
-    expect(body.item.calendar_uid).toBeNull();
-    expect(calendarCalls.some((c) => c.method === "DELETE")).toBe(true);
+    expect(body.item.calendar_uid).toBe(item.calendar_uid);
+    expect(calendarCalls).toHaveLength(0);
   });
 });

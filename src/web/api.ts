@@ -188,6 +188,10 @@ export function dropItem(id: string, body: DropBody = {}): Promise<Item> {
   });
 }
 
+export function restoreItem(id: string): Promise<Item> {
+  return request<Item>(`/items/${encodeURIComponent(id)}/restore`, { method: "POST" });
+}
+
 export function splitItem(id: string, body: SplitBody): Promise<SplitResponse> {
   return request<SplitResponse>(`/items/${encodeURIComponent(id)}/split`, {
     method: "POST",

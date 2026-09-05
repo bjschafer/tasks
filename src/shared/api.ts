@@ -89,6 +89,8 @@ export type EventType =
   | "demoted"
   | "completed"
   | "dropped"
+  | "restored"
+  | "split"
   | "calendar_written"
   | "calendar_deleted"
   | "calendar_error"
@@ -163,7 +165,7 @@ export interface CompleteBody {
   spawn?: SpawnInput | SpawnInput[];
   repeat?: RepeatInput;
 }
-/** Replace one item with several: the original is dropped, the children land in backlog. */
+/** Split additional work off an item. The original stays active; new items land in backlog. */
 export interface SplitBody {
   items: SpawnInput[];
 }
@@ -214,7 +216,7 @@ export interface CompleteResponse extends Item {
   repeated?: Item;
 }
 export interface SplitResponse {
-  /** The original, now dropped. */
+  /** The original, still active and otherwise unchanged. */
   item: Item;
   items: Item[];
 }

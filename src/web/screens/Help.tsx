@@ -137,6 +137,15 @@ export function Help() {
       </section>
 
       <section>
+        <h2>Restoring a dropped item</h2>
+        <p>
+          Open a dropped item from Done and choose <strong>Restore to backlog</strong>. Its title,
+          notes, size, and due date are retained. If it was on the household calendar before it was
+          dropped, putting it back on the calendar is a separate choice.
+        </p>
+      </section>
+
+      <section>
         <h2>AI suggestions</h2>
         <p>
           Completing a look can suggest follow-up items based on what you found. A big blob of text

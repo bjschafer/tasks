@@ -181,6 +181,44 @@ test("split suggestions appear first in a readable title field", async ({ page, 
   expect(titleBox.width).toBeGreaterThanOrEqual(240);
 });
 
+test("a manual split keeps the original and adds the split-off item", async ({ page, request }) => {
+  const originalTitle = `Plan garden ${Date.now()}`;
+  const splitTitle = `Measure the garden bed ${Date.now()}`;
+  const item = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title: originalTitle, note: "Keep the overall plan", size: "1h", source: "web" },
+  });
+
+  await page.goto(`/items/${item.id}`);
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("The original item will stay as-is");
+  await dialog.getByRole("button", { name: "Add another" }).click();
+  await dialog.locator(".draft-row-title").fill(splitTitle);
+  await dialog.getByRole("button", { name: "Split off 1 item" }).click();
+
+  await expect(page.locator(".item-card", { hasText: originalTitle })).toBeVisible();
+  await expect(page.locator(".item-card", { hasText: splitTitle })).toBeVisible();
+  const original = await api<Item>(request, `/items/${item.id}`);
+  expect(original).toMatchObject({ state: "backlog", note: "Keep the overall plan", size: "1h" });
+});
+
+test("a dropped item can be restored from its detail page", async ({ page, request }) => {
+  const title = `Restore me ${Date.now()}`;
+  const item = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title, note: "Do not lose this", size: "15m", source: "web" },
+  });
+  await api(request, `/items/${item.id}/drop`, { method: "POST", data: { reason: "Mistake" } });
+
+  await page.goto(`/items/${item.id}`);
+  await page.getByRole("button", { name: "Restore to backlog" }).click();
+  await expect(page.getByText("In the backlog", { exact: true })).toBeVisible();
+
+  const restored = await api<Item>(request, `/items/${item.id}`);
+  expect(restored).toMatchObject({ state: "backlog", note: "Do not lose this", size: "15m" });
+});
+
 test("a card's other actions live behind More", async ({ page, request }) => {
   const title = `More menu ${Date.now()}`;
   await api(request, "/items", { method: "POST", data: { title, size: "15m", source: "web" } });

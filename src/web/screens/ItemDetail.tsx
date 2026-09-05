@@ -19,6 +19,7 @@ import {
   getItem,
   patchItem,
   removeFromCalendar,
+  restoreItem,
 } from "../api";
 import { CompleteDialog } from "../components/CompleteDialog";
 import { DropDialog } from "../components/DropDialog";
@@ -222,6 +223,15 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
     }
   };
 
+  const handleRestore = async () => {
+    try {
+      await restoreItem(id);
+      afterTransition();
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
   if (!detail) {
     return (
       <div className="screen">
@@ -297,6 +307,13 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
           </button>
           <button type="button" className="danger" onClick={() => setDropping(true)}>
             Drop
+          </button>
+        </div>
+      )}
+      {detail.state === "dropped" && (
+        <div className="detail-actions">
+          <button type="button" onClick={() => void handleRestore()}>
+            Restore to backlog
           </button>
         </div>
       )}

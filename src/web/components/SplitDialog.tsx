@@ -12,9 +12,9 @@ interface Props {
 }
 
 /**
- * Split one captured item into several backlog items (POST /items/:id/split).
- * The model may propose a breakdown of the title + note; nothing is created
- * until the user confirms the (editable) list.
+ * Split additional work off an item into new backlog items
+ * (POST /items/:id/split). The original stays active. The model may propose
+ * additions from the title + note; nothing is created until the user confirms.
  */
 export function SplitDialog({ item, onDone, onClose, onError }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -87,6 +87,9 @@ export function SplitDialog({ item, onDone, onClose, onError }: Props) {
         <h2>Split this item</h2>
         <p className="dialog-item-title">{item.title}</p>
         {item.note && <p className="review-note">{item.note}</p>}
+        <p className="picker-hint">
+          The original item will stay as-is. Add the work you want to split off.
+        </p>
         <button
           type="button"
           className="secondary"
@@ -104,7 +107,7 @@ export function SplitDialog({ item, onDone, onClose, onError }: Props) {
             Cancel
           </button>
           <button type="submit" disabled={spawns.length === 0 || saving}>
-            Split into {spawns.length} item{spawns.length === 1 ? "" : "s"}
+            Split off {spawns.length} item{spawns.length === 1 ? "" : "s"}
           </button>
         </div>
       </form>

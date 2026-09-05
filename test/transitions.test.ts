@@ -420,6 +420,33 @@ describe("drop", () => {
   });
 });
 
+describe("restore", () => {
+  it("restores a dropped item to the backlog with its data intact", async () => {
+    const item = await createItem({ note: "still useful", size: "1h", due_at: "2026-09-10" });
+    await api("POST", `/items/${item.id}/drop`, {}, await as(BRAXTON));
+
+    const res = await api("POST", `/items/${item.id}/restore`, undefined, await as(BRAXTON));
+    expect(res.status).toBe(200);
+    const restored = (await res.json()) as Item;
+    expect(restored).toMatchObject({
+      state: "backlog",
+      completed_at: null,
+      note: "still useful",
+      size: "1h",
+      due_at: "2026-09-10",
+    });
+    const events = await eventsFor(item.id);
+    expect(events[0]).toMatchObject({ type: "restored", payload: {} });
+  });
+
+  it("409 when the item is not dropped", async () => {
+    const item = await createItem();
+    const res = await api("POST", `/items/${item.id}/restore`, undefined, await as(BRAXTON));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "invalid_transition" });
+  });
+});
+
 describe("mark-look / unmark-look", () => {
   it("marks and unmarks a look", async () => {
     const item = await createItem({ size: "1h" });
