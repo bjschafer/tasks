@@ -45,7 +45,7 @@ Enable "Show in Share Sheet"; any Shortcut can already be run by name from Siri.
 
 ## Android (Jackie)
 
-Install the PWA from Chrome (menu, "Add to Home screen"). It registers as a share target: sharing text or a link to "Tasks" opens the quick-add page with the title prefilled. The quick-add page is also reachable directly at `https://tasks.cmdcentral.net/add`. These requests carry Jackie's Access session, so no service token is involved.
+Install the PWA from Chrome (menu, "Add to Home screen"). It registers as a share target: sharing text or a link to "Tasks" opens the quick-add page with the shared title, text, and URL in one capture field. The first nonblank line becomes the title and the rest becomes the note. If that account already has an unfinished draft on the device, the page asks whether to append the shared content, replace the draft, or keep the draft. The quick-add page is also reachable directly at `https://tasks.cmdcentral.net/add`. These requests carry Jackie's Access session, so no service token is involved.
 
 ## Fastmail secrets
 

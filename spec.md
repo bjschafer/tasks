@@ -328,7 +328,7 @@ Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `needs_due`, 
 
 **iOS Shortcut** (Braxton): share sheet + Siri. `POST /items` with service token headers (`CF-Access-Client-Id`, `CF-Access-Client-Secret`), `X-Actor`, `Idempotency-Key = UUID`. Body `{title, note?, due_at?}`. No other fields; capture is deliberately dumb.
 
-**Android** (Jackie): PWA registered as a Web Share Target, posting the same shape. Fallback: a bookmarked "quick add" page in the PWA.
+**Android** (Jackie): PWA registered as a Web Share Target, opening the same quick-add form. Distinct `title`, `text`, and `url` inputs are combined in that order without duplicating identical content. Fallback: a bookmarked quick-add page in the PWA.
 
 Both default `assignee` to the actor and `scope` to `household`.
 
@@ -344,7 +344,7 @@ One PWA served by the Worker. Per-user prefs from `/me` drive layout.
 4. **Done** — completed and dropped items, last 30 days, with a link to **Patterns**. A dropped item's detail page can restore it to the backlog.
 5. **Patterns** — renders `/stats` in plain language: the counts, median time in Now, cap hit rate, demote reasons as a bar list, look conversion, backlog age; 7 and 30 day windows; per-person for members. Text and CSS bars, no chart library. This is the only place the event log is read back, and the reason it is kept.
 6. **Inbox** — see §14.5. Also hosts the digest setting (§15).
-7. **Add**, **Help**, and the item detail.
+7. **Add**, **Help**, and the item detail. Add starts with one free-text capture field: its first nonblank line is the title and its remaining lines are the note. Assignee, size, due date, extra note, calendar, and sharing controls are collapsed under Details. Successful capture clears the form in place and confirms it briefly so another thought can be entered; Add links directly back to Now. Now has the same capture form behind a small Capture control, without changing the focused item. An unfinished capture and its details are stored in browser local storage under the signed-in email until a confirmed creation or explicit discard. A `calendar_failed` response counts as confirmed creation and clears the draft. A new Web Share Target payload cannot overwrite a stored draft without an explicit append, replace, or keep choice. This storage is draft restoration only, not an offline submission queue.
 
 On the calendar: the item detail sits next to the due date editor as a single
 "on the household calendar" toggle, calling `POST`/`DELETE /items/:id/calendar`.
@@ -378,6 +378,8 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 
 ## 13. Acceptance checks
 
+- Add accepts a title alone or a title followed by paragraph text, creates one backlog item with the actor's default ownership and scope, and clears only after confirmed creation. Reloading restores an unfinished account-scoped draft; a failed request preserves it; a `calendar_failed` response clears it without submitting the item again.
+- A Web Share Target payload preserves distinct title, text, and URL values without duplicating an identical field. If an unfinished draft exists, the payload waits for an explicit append, replace, or keep choice. Capture from Now leaves `prefs.focus_item` unchanged.
 - Capturing from the Shortcut twice with the same Idempotency-Key creates one item.
 - Promoting a sixth item returns `now_full` with the five current items; promoting with `swap_out` succeeds and logs a `demoted{reason:'swapped'}` event on the swapped item.
 - Promoting an unsized non-look returns `needs_size`; marking it a look then promoting succeeds.

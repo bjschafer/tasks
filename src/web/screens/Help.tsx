@@ -158,10 +158,11 @@ export function Help() {
       <section>
         <h2>Adding things quickly</h2>
         <p>
-          The <Link to="/add">Add</Link> screen takes a title and optional note. On Android, install
-          this app from the browser menu and it shows up as a share target: share a link or some
-          text to Tasks and it lands in your backlog. On iPhone, the Tasks shortcut does the same
-          from the share sheet or Siri.
+          Use Capture from Now or the <Link to="/add">Add</Link> screen. Write the title on the
+          first line and keep writing if you want to add a note. Unfinished captures stay on this
+          device for your account until you save or discard them. On Android, install this app from
+          the browser menu and it shows up as a share target. On iPhone, the Tasks shortcut does the
+          same from the share sheet or Siri.
         </p>
       </section>
 

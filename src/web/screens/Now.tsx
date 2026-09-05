@@ -3,6 +3,7 @@ import type { DemoteReason, Item, RepeatInput, SpawnInput } from "../../shared/a
 import { FOCUS_ITEM_PREF } from "../../shared/api";
 import { useApp } from "../App";
 import { completeItem, demoteItem, getItems } from "../api";
+import { CaptureForm } from "../components/CaptureForm";
 import { CompleteDialog } from "../components/CompleteDialog";
 import { ItemCard } from "../components/ItemCard";
 import { LookTimer } from "../components/LookTimer";
@@ -19,6 +20,7 @@ export function Now() {
   const [demoteTarget, setDemoteTarget] = useState<Item | null>(null);
   const [completeTarget, setCompleteTarget] = useState<Item | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
 
   const items = data?.items ?? [];
   const focusId =
@@ -110,15 +112,30 @@ export function Now() {
     <div className="screen">
       <header className="screen-header">
         <h1>Now</h1>
-        <button
-          type="button"
-          className="cap-badge secondary"
-          aria-label="Now settings"
-          onClick={() => setSettingsOpen(true)}
-        >
-          {me.now_count}/{me.now_cap}
-        </button>
+        <div className="now-header-actions">
+          <button
+            type="button"
+            className="secondary"
+            aria-expanded={captureOpen}
+            onClick={() => setCaptureOpen((open) => !open)}
+          >
+            Capture
+          </button>
+          <button
+            type="button"
+            className="cap-badge secondary"
+            aria-label="Now settings"
+            onClick={() => setSettingsOpen(true)}
+          >
+            {me.now_count}/{me.now_cap}
+          </button>
+        </div>
       </header>
+      {captureOpen && (
+        <section className="now-capture" aria-label="Capture a thought">
+          <CaptureForm key={me.email} />
+        </section>
+      )}
       {loading && items.length === 0 && <p className="empty-state">Loading…</p>}
       {!loading && items.length === 0 && (
         <p className="empty-state">

@@ -69,6 +69,40 @@ test("starting a look in Now shows a live countdown and sets started_at", async 
   expect(started?.started_at).toBeTruthy();
 });
 
+test("capturing from Now leaves the focused item in place", async ({ page, request }) => {
+  await clearNow(request);
+  const before = await api<Me>(request, "/me");
+  const focusTitle = `Focused while capturing ${Date.now()}`;
+  const capturedTitle = `Captured from Now ${Date.now()}`;
+  const focused = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title: focusTitle, size: "15m", source: "web" },
+  });
+  await api(request, `/items/${focused.id}/promote`, { method: "POST" });
+  await api(request, "/me", {
+    method: "PATCH",
+    data: { prefs: { ...before.prefs, focus_item: focused.id } },
+  });
+
+  await page.goto("/");
+  const doing = page.getByRole("heading", { name: "Doing" }).locator("+ .item-list");
+  await expect(doing.locator(".item-card", { hasText: focusTitle })).toBeVisible();
+
+  await page.getByRole("button", { name: "Capture", exact: true }).click();
+  await page.getByRole("textbox", { name: "Thought", exact: true }).fill(capturedTitle);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved to the backlog.")).toBeVisible();
+  await expect(doing.locator(".item-card", { hasText: focusTitle })).toBeVisible();
+
+  const after = await api<Me>(request, "/me");
+  expect(after.prefs.focus_item).toBe(focused.id);
+
+  await api(request, "/me", {
+    method: "PATCH",
+    data: { prefs: before.prefs },
+  });
+});
+
 test("the Now settings dialog changes now_stale_days", async ({ page, request }) => {
   const before = await api<Me>(request, "/me");
 

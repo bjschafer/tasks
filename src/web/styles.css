@@ -108,6 +108,12 @@ h2 {
   margin-bottom: 16px;
 }
 
+.now-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .cap-badge {
   background: var(--surface-raised);
   border: 1px solid var(--border);
@@ -498,7 +504,66 @@ button:disabled {
   color: var(--accent-text);
 }
 
-/* Add form */
+/* Capture */
+.capture-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.capture-form > label textarea {
+  width: 100%;
+}
+
+.capture-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.capture-details summary {
+  min-height: var(--tap-min);
+  padding: 10px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.capture-detail-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 12px 12px;
+}
+
+.capture-actions,
+.capture-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.capture-share-choice,
+.now-capture {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.capture-share-choice p {
+  margin: 0 0 12px;
+}
+
+.now-capture {
+  margin-bottom: 18px;
+}
+
+.now-capture .capture-details {
+  background: var(--surface-raised);
+}
+
+/* Backlog's title-only add form. */
 .add-form {
   display: flex;
   gap: 8px;
