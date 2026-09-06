@@ -214,7 +214,7 @@ export function Backlog() {
             actions={
               <>
                 <button type="button" onClick={() => promote.start(item)}>
-                  Promote
+                  Add to Now
                 </button>
                 {/* One ownership slot: take it if nobody has, hand it on if someone has. */}
                 {item.assignee === ANYONE ? (
@@ -253,7 +253,7 @@ export function Backlog() {
         item={promote.sizeTarget}
         onSelect={promote.chooseSize}
         onClose={promote.cancel}
-        title="Pick a size to promote"
+        title="Pick a size to add to Now"
       />
       <SwapDialog
         now={promote.swapTarget?.now ?? null}

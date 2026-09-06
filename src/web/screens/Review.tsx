@@ -7,11 +7,13 @@ import { ReasonPicker } from "../components/ReasonPicker";
 import { SizePicker } from "../components/SizePicker";
 import { SplitDialog } from "../components/SplitDialog";
 import { SwapDialog } from "../components/SwapDialog";
-import { ageDays, timeSince } from "../format";
+import { ageDays, dueLabel, timeSince } from "../format";
 import { usePromoteFlow } from "../hooks";
 import { Link } from "../router";
 
 type Assignee = "me" | "anyone";
+
+const REVIEW_BATCH_SIZE = 3;
 
 /**
  * The chosen chip outlives the screen, same reasoning as Backlog's filter:
@@ -29,8 +31,9 @@ export function Review({ mode }: { mode: ReviewMode }) {
   const { personName, refreshMe, reportError } = useApp();
   const [assignee, setAssigneeState] = useState<Assignee>(lastAssignee);
   const [current, setCurrent] = useState<Item | null>(null);
-  const [remaining, setRemaining] = useState(0);
   const [done, setDone] = useState(false);
+  const [decisions, setDecisions] = useState(0);
+  const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [dropTarget, setDropTarget] = useState<Item | null>(null);
@@ -54,7 +57,6 @@ export function Review({ mode }: { mode: ReviewMode }) {
           lastSeenId.current = res.item?.id ?? null;
           setCurrent(res.item);
           setDone(!res.item);
-          setRemaining(res.remaining);
         })
         .catch((err: unknown) => {
           if (thisRequest !== requestId.current) return;
@@ -80,7 +82,8 @@ export function Review({ mode }: { mode: ReviewMode }) {
     lastSeenId.current = null;
     setCurrent(null);
     setDone(false);
-    setRemaining(0);
+    setDecisions(0);
+    setPaused(false);
     setLoading(true);
     setLoadError(false);
     lastAssignee = owner;
@@ -88,6 +91,33 @@ export function Review({ mode }: { mode: ReviewMode }) {
   };
 
   const advance = () => {
+    setCurrent(null);
+    setLoading(true);
+    setLoadError(false);
+    fetchNext(assignee, mode);
+  };
+
+  /**
+   * A batch is only client-side pacing. Every successful action still makes
+   * its normal server decision; after three, stop before fetching an unseen
+   * item. Failed and canceled actions never call this function.
+   */
+  const recordDecision = () => {
+    const next = decisions + 1;
+    setDecisions(next);
+    if (next >= REVIEW_BATCH_SIZE) {
+      setCurrent(null);
+      setLoading(false);
+      setLoadError(false);
+      setPaused(true);
+      return;
+    }
+    advance();
+  };
+
+  const reviewMore = () => {
+    setDecisions(0);
+    setPaused(false);
     setCurrent(null);
     setLoading(true);
     setLoadError(false);
@@ -102,14 +132,14 @@ export function Review({ mode }: { mode: ReviewMode }) {
 
   const promote = usePromoteFlow(reportError, () => {
     refreshMe();
-    advance();
+    recordDecision();
   });
 
   const handleKeep = async () => {
     if (!current) return;
     try {
       await keepItem(current.id);
-      advance();
+      recordDecision();
     } catch (err) {
       reportError(err);
     }
@@ -122,7 +152,7 @@ export function Review({ mode }: { mode: ReviewMode }) {
       const updated = await markLook(current.id);
       // A Now item is already where it needs to be; only a backlog look
       // goes through the promote flow.
-      if (wasNow) advance();
+      if (wasNow) recordDecision();
       else promote.start(updated);
     } catch (err) {
       reportError(err);
@@ -135,7 +165,7 @@ export function Review({ mode }: { mode: ReviewMode }) {
     try {
       await demoteItem(current.id, { reason });
       refreshMe();
-      advance();
+      recordDecision();
     } catch (err) {
       reportError(err);
     }
@@ -147,7 +177,7 @@ export function Review({ mode }: { mode: ReviewMode }) {
     setDropTarget(null);
     try {
       await dropItem(target.id, { reason });
-      advance();
+      recordDecision();
     } catch (err) {
       reportError(err);
     }
@@ -155,19 +185,22 @@ export function Review({ mode }: { mode: ReviewMode }) {
 
   const isNow = current?.state === "now";
   const isRecent = mode === "recent";
+  const due = current?.due_at ? dueLabel(current.due_at) : null;
 
   return (
     <div className="screen review-screen">
       <header className="screen-header">
         <h1>Review</h1>
-        <span className="cap-badge">{remaining} left</span>
+        <span className="cap-badge" aria-live="polite">
+          {done ? `${decisions} decided` : `${decisions} of ${REVIEW_BATCH_SIZE}`}
+        </span>
       </header>
       <div className="chip-row review-mode-row" aria-label="Review mode">
         <Link to="/review/recent" className={isRecent ? "chip active" : "chip"} current={isRecent}>
           Recent captures
         </Link>
         <Link to="/review" className={!isRecent ? "chip active" : "chip"} current={!isRecent}>
-          Aging items
+          Check-ins
         </Link>
       </div>
       {/* Always visible, even on the empty state: nothing for me does not
@@ -190,7 +223,20 @@ export function Review({ mode }: { mode: ReviewMode }) {
           Anyone
         </button>
       </div>
-      {loading && !current ? (
+      {paused ? (
+        <section className="review-break" aria-labelledby="review-break-title">
+          <h2 id="review-break-title">That's enough for now</h2>
+          <p>You made three decisions. Everything else is still waiting when you want it.</p>
+          <div className="review-break-actions">
+            <Link to="/" className="review-now-link">
+              Go to Now
+            </Link>
+            <button type="button" className="secondary" onClick={reviewMore}>
+              Review more
+            </button>
+          </div>
+        </section>
+      ) : loading && !current ? (
         <p className="empty-state">Loading…</p>
       ) : loadError ? (
         <div className="empty-state">
@@ -200,21 +246,29 @@ export function Review({ mode }: { mode: ReviewMode }) {
           </button>
         </div>
       ) : done || !current ? (
-        <p className="empty-state">
-          {isRecent
-            ? "No recent captures need sorting. "
-            : "Nothing needs an aging review. Stale Now items and backlog items nobody has touched for a week show up here. "}
-          The <Link to="/backlog">backlog</Link> still has everything.
-        </p>
+        <div className="empty-state">
+          <p>
+            {isRecent
+              ? "No recent captures need sorting. "
+              : "Nothing needs a check-in. Now items ready to revisit and backlog items waiting a week show up here. "}
+            The <Link to="/backlog">backlog</Link> still has everything.
+          </p>
+          <Link to="/">Go to Now</Link>
+        </div>
       ) : (
         <>
           <div className="review-card">
             <h2>{current.title}</h2>
             {current.note && <p className="review-note">{current.note}</p>}
+            {due && (
+              <p className={`review-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}>
+                {due.text}
+              </p>
+            )}
             {isNow ? (
               <p className="review-meta">
-                In Now for {timeSince(current.promoted_at ?? current.created_at)}, untouched for{" "}
-                {timeSince(current.touched_at ?? current.updated_at)}
+                In Now for {timeSince(current.promoted_at ?? current.created_at)}. Last activity{" "}
+                {timeSince(current.touched_at ?? current.updated_at)} ago.
               </p>
             ) : (
               <p className="review-meta">
@@ -225,20 +279,18 @@ export function Review({ mode }: { mode: ReviewMode }) {
           {isRecent && (
             <p className="review-caption">Recently captured. What should happen next?</p>
           )}
-          {!isRecent && isNow && (
-            <p className="review-caption">This has been sitting in Now. Still doing it?</p>
-          )}
-          {/* Promote/Still-on-it is the decision, so it is the only loud one;
+          {!isRecent && isNow && <p className="review-caption">Still relevant?</p>}
+          {/* Add-to-Now/Keep-in-Now is the decision, so it is the only loud one;
               the rest are the ways of not deciding yet. */}
           <div className="review-actions">
             {isNow ? (
               <>
                 <button type="button" className="review-primary" onClick={() => void handleKeep()}>
-                  Still on it
+                  Keep in Now
                 </button>
                 <div className="review-secondary">
                   <button type="button" className="secondary" onClick={() => setDemoting(true)}>
-                    Send back
+                    Put aside
                   </button>
                   <button type="button" className="secondary" onClick={() => void handleLook()}>
                     Look
@@ -259,11 +311,11 @@ export function Review({ mode }: { mode: ReviewMode }) {
                   className="review-primary"
                   onClick={() => promote.start(current)}
                 >
-                  {isRecent ? "Do soon" : "Promote"}
+                  Add to Now
                 </button>
                 <div className="review-secondary">
                   <button type="button" className="secondary" onClick={() => void handleKeep()}>
-                    {isRecent ? "Keep for later" : "Keep"}
+                    Keep for later
                   </button>
                   <button type="button" className="secondary" onClick={() => void handleLook()}>
                     Look
@@ -289,7 +341,7 @@ export function Review({ mode }: { mode: ReviewMode }) {
         item={promote.sizeTarget}
         onSelect={promote.chooseSize}
         onClose={promote.cancel}
-        title="Pick a size to promote"
+        title="Pick a size to add to Now"
       />
       <SwapDialog
         now={promote.swapTarget?.now ?? null}
@@ -307,7 +359,7 @@ export function Review({ mode }: { mode: ReviewMode }) {
         item={splitTarget}
         onDone={() => {
           setSplitTarget(null);
-          advance();
+          recordDecision();
         }}
         onClose={() => setSplitTarget(null)}
         onError={reportError}

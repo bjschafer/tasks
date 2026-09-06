@@ -175,7 +175,7 @@ export function Now() {
               Complete
             </button>
             <button type="button" className="secondary" onClick={() => setDemoteTarget(item)}>
-              Demote
+              Put aside
             </button>
             {isFocused && (
               <button
@@ -228,7 +228,7 @@ export function Now() {
       {loading && items.length === 0 && <p className="empty-state">Loading…</p>}
       {!loading && items.length === 0 && (
         <p className="empty-state">
-          Nothing in Now. Promote something from the <Link to="/backlog">backlog</Link>, or read{" "}
+          Nothing in Now. Add something from the <Link to="/backlog">backlog</Link>, or read{" "}
           <Link to="/help">how this works</Link>.
         </p>
       )}

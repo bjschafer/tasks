@@ -74,7 +74,7 @@ export function NowSettingsDialog({ open, me, onClose, onSaved, onError }: Props
           </label>
         )}
         <label>
-          Days before an untouched item is stale
+          Days before a Now item is ready for a check-in
           <input
             type="number"
             min={1}

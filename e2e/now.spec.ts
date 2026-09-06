@@ -255,7 +255,7 @@ test("the Now settings dialog changes now_stale_days", async ({ page, request })
   const dialog = page.locator("dialog[open]");
   await expect(dialog).toBeVisible();
 
-  await dialog.getByLabel("Days before an untouched item is stale").fill("2");
+  await dialog.getByLabel("Days before a Now item is ready for a check-in").fill("2");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 

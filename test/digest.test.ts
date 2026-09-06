@@ -41,7 +41,7 @@ describe("buildDigest wording (spec §15.1)", () => {
     expect(await buildDigest(env, user)).toBe("Now: 1");
   });
 
-  it("Now with a stale item names the oldest one's days untouched", async () => {
+  it("Now with an item ready for a check-in names its quiet days", async () => {
     const user = await ensureUser(BRAXTON);
     const create = await api("POST", "/items", { title: "stale", size: "15m" }, await as(BRAXTON));
     const item = (await create.json()) as Item;
@@ -55,7 +55,7 @@ describe("buildDigest wording (spec §15.1)", () => {
     // The stale Now item also counts toward the review segment (spec §15.1:
     // "stale Now + backlog untouched 7 days").
     expect(await buildDigest(env, user)).toBe(
-      "Now: 1, 1 stale for 5 days. 1 waiting for a decision",
+      "Now: 1, 1 ready for a check-in after 5 days. 1 waiting for a decision",
     );
   });
 

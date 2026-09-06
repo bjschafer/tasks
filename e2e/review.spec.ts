@@ -13,7 +13,7 @@ import type { Item, Me, PromoteResponse } from "../src/shared/api";
  * - Now (R11 stale): the API's "stale" flag needs a Now item untouched for
  *   `now_stale_days`, which again means waiting real days. Instead, a real
  *   item is seeded and GET /review/next is intercepted to hand it back
- *   decorated with `stale: true`; the "Still on it" click still calls the
+ *   decorated with `stale: true`; the "Keep in Now" click still calls the
  *   real API, so /keep itself is exercised end to end.
  * - Recent captures: a real share capture is shown through an intercepted
  *   recent response, while its Keep action calls the real API.
@@ -131,7 +131,7 @@ test("Now opens recent capture sorting and Keep for later advances it", async ({
     "page",
   );
   await expect(page.getByRole("heading", { name: title, level: 2 })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Do soon" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add to Now" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Keep for later" })).toBeVisible();
 
   const keepRequest = page.waitForRequest(
@@ -142,7 +142,92 @@ test("Now opens recent capture sorting and Keep for later advances it", async ({
   await expect(page.getByText("No recent captures need sorting.", { exact: false })).toBeVisible();
 });
 
-test("a stale Now item offers still-on-it, and keep calls the real API", async ({
+test("review pauses after three decisions and can continue with another batch", async ({
+  page,
+  request,
+}) => {
+  const stamp = Date.now();
+  const dueAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const items = await Promise.all(
+    Array.from({ length: 4 }, (_, index) =>
+      api<Item>(request, "/items", {
+        method: "POST",
+        data: {
+          title: `Review batch ${stamp} ${index + 1}`,
+          source: "share",
+          ...(index === 0 ? { due_at: dueAt } : {}),
+        },
+      }),
+    ),
+  );
+
+  let recentCalls = 0;
+  await page.route("**/api/v1/review/next?**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get("mode") !== "recent") return route.continue();
+    const item = items[recentCalls] ?? null;
+    const remaining = item ? items.length - recentCalls : 0;
+    recentCalls += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ mode: "recent", item, remaining }),
+    });
+  });
+
+  let failFirstKeep = true;
+  await page.route(`**/api/v1/items/${items[0]!.id}/keep`, (route) => {
+    if (!failFirstKeep) return route.continue();
+    failFirstKeep = false;
+    return route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "internal", message: "Try again" }),
+    });
+  });
+
+  await page.goto("/review/recent");
+  await expect(page.getByRole("heading", { name: items[0]!.title, level: 2 })).toBeVisible();
+  await expect(page.locator(".screen-header .cap-badge")).toHaveText("0 of 3");
+  await expect(page.locator(".review-due")).toContainText("overdue");
+
+  // Canceling a dialog and a failed mutation both leave the item and batch
+  // progress unchanged.
+  await page.getByRole("button", { name: "Drop", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator(".screen-header .cap-badge")).toHaveText("0 of 3");
+
+  await page.getByRole("button", { name: "Keep for later" }).click();
+  await expect(page.getByText("Try again", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: items[0]!.title, level: 2 })).toBeVisible();
+  await expect(page.locator(".screen-header .cap-badge")).toHaveText("0 of 3");
+
+  await page.getByRole("button", { name: "Keep for later" }).click();
+  await expect(page.getByRole("heading", { name: items[1]!.title, level: 2 })).toBeVisible();
+  await expect(page.locator(".screen-header .cap-badge")).toHaveText("1 of 3");
+
+  await page.getByRole("button", { name: "Keep for later" }).click();
+  await expect(page.getByRole("heading", { name: items[2]!.title, level: 2 })).toBeVisible();
+  await expect(page.locator(".screen-header .cap-badge")).toHaveText("2 of 3");
+
+  await page.getByRole("button", { name: "Keep for later" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "That's enough for now", level: 2 }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to Now" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review more" })).toBeVisible();
+  expect(recentCalls).toBe(3);
+
+  await page.getByRole("button", { name: "Review more" }).click();
+  await expect(page.getByRole("heading", { name: items[3]!.title, level: 2 })).toBeVisible();
+  await expect(page.locator(".screen-header .cap-badge")).toHaveText("0 of 3");
+
+  await page.getByRole("button", { name: "Keep for later" }).click();
+  await expect(page.getByText("No recent captures need sorting.", { exact: false })).toBeVisible();
+});
+
+test("a Now check-in offers plain choices, and keep calls the real API", async ({
   page,
   request,
 }) => {
@@ -172,14 +257,12 @@ test("a stale Now item offers still-on-it, and keep calls the real API", async (
 
   await page.goto("/review");
   await expect(page.getByRole("heading", { name: title, level: 2 })).toBeVisible();
-  await expect(page.locator(".review-caption")).toHaveText(
-    "This has been sitting in Now. Still doing it?",
-  );
+  await expect(page.locator(".review-caption")).toHaveText("Still relevant?");
   await expect(page.locator(".review-meta")).toContainText("In Now for");
-  await expect(page.locator(".review-meta")).toContainText("untouched for");
+  await expect(page.locator(".review-meta")).toContainText("Last activity");
 
-  await expect(page.getByRole("button", { name: "Still on it" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Send back" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Keep in Now" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Put aside" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Look", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Split", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Drop", exact: true })).toBeVisible();
@@ -187,11 +270,11 @@ test("a stale Now item offers still-on-it, and keep calls the real API", async (
   const keepRequest = page.waitForRequest(
     (req) => req.url().endsWith(`/items/${created.id}/keep`) && req.method() === "POST",
   );
-  await page.getByRole("button", { name: "Still on it" }).click();
+  await page.getByRole("button", { name: "Keep in Now" }).click();
   await keepRequest;
 
   // The mocked route keeps handing back the same id; Review's safety net
   // reports the failed advance rather than claiming the queue is empty.
   await expect(page.getByText("Could not load the next item.", { exact: false })).toBeVisible();
-  await expect(page.getByText("Nothing needs an aging review.", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("Nothing needs a check-in.", { exact: false })).toHaveCount(0);
 });

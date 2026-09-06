@@ -12,10 +12,10 @@ export function Help() {
         <h2>The idea</h2>
         <p>
           Everything starts in the <strong>Backlog</strong>. When you decide to actually do
-          something, you <strong>promote</strong> it into <strong>Now</strong>. Now is the only list
-          you look at day to day, and it is small on purpose: it holds at most five things per
-          person. Finish something and it is <strong>done</strong>. Change your mind and it goes
-          back to the backlog, or gets <strong>dropped</strong>.
+          something, you <strong>add it to Now</strong>. Now is the only list you look at day to
+          day, and it is small on purpose: it holds at most five things per person. Finish something
+          and it is <strong>done</strong>. Change your mind and put it aside in the backlog, or{" "}
+          <strong>drop</strong> it.
         </p>
         <p>
           The rules below are enforced by the server, not by this screen. If a button refuses to do
@@ -36,12 +36,12 @@ export function Help() {
             promise.
           </li>
           <li>
-            <strong>Now is capped.</strong> When your Now is full, promoting one more thing asks you
-            to swap something out. The swapped item goes back to the backlog.
+            <strong>Now is capped.</strong> When your Now is full, adding one more thing asks you to
+            put something else aside in the backlog.
           </li>
           <li>
             Tap the cap badge (the "n/5" in the corner) to open the Now settings: how many items
-            fit, and how many days an untouched one can sit before it counts as stale.
+            fit, and how many quiet days pass before an item is ready for a check-in.
           </li>
         </ul>
       </section>
@@ -68,8 +68,9 @@ export function Help() {
             <strong>Complete</strong> marks it done. Completing a look asks what you found.
           </li>
           <li>
-            <strong>Demote</strong> sends it back to the backlog, and asks why: blocked, not today,
-            wrong size, or swapped. The reasons are recorded so we can see what keeps going wrong.
+            <strong>Put aside</strong> sends it back to the backlog, and asks why: blocked, not
+            today, wrong size, or swapped. The reasons are recorded so Patterns can show what gets
+            in the way.
           </li>
           <li>
             <strong>Reassign</strong> from Now hands it to the other person, in their backlog, not
@@ -79,17 +80,16 @@ export function Help() {
       </section>
 
       <section>
-        <h2>When Now goes stale</h2>
+        <h2>Checking in on Now</h2>
         <p>
-          Being in Now is a promise, not progress. An item nobody has touched for a few days (three
-          by default) is <strong>stale</strong>. The card says so right where it sits, and{" "}
-          <Link to="/review">Review</Link> puts it first, ahead of anything else waiting.
+          An item with no activity for a few days (three by default) becomes ready for a check-in.
+          The card says so where it sits, and <Link to="/review">Review</Link> puts it first, ahead
+          of anything else waiting.
         </p>
         <p>
-          A stale item gets the same kind of choice as any other: <strong>still on it</strong>, send
-          it back with a reason, turn it into a look, split it, or drop it. "Still on it" is a real
-          answer, and it is recorded, same as the rest. The point is not to shame you into finishing
-          it, it is to turn a thing you keep not doing into a decision instead of a feeling.
+          The question is simply <strong>Still relevant?</strong> Keep it in Now, put it aside with
+          a reason, turn it into a look, split it, or drop it. Keeping it is a real answer, and it
+          is recorded like the rest.
         </p>
       </section>
 
@@ -105,13 +105,13 @@ export function Help() {
       <section>
         <h2>Review</h2>
         <p>
-          The <Link to="/review">Review</Link> screen goes through what needs a decision, one item
-          at a time: stale Now items first, then backlog items nobody has touched in a week, oldest
-          first. A <strong>Mine / Anyone</strong> chip switches between what is yours and
-          everyone's. For a backlog item, five buttons: <strong>keep</strong> it,{" "}
-          <strong>promote</strong> it, turn it into a <strong>look</strong>, <strong>split</strong>{" "}
-          it, or <strong>drop</strong> it. Keep is recorded and the item will not come back for a
-          week. A few minutes of this now and then keeps the backlog honest.
+          The <Link to="/review">Review</Link> screen offers three decisions at a time, then a clean
+          choice to go to Now or review three more. Leaving never changes items you have not seen.
+          Recent captures and check-ins are separate modes, and a <strong>Mine / Anyone</strong>
+          chip switches between what is yours and everyone's. For a backlog item, you can keep it
+          for later, <strong>add it to Now</strong>, turn it into a <strong>look</strong>,{" "}
+          <strong>split</strong> it, or <strong>drop</strong> it. Keeping it is recorded and the
+          item will not come back for a week. Due and overdue dates stay visible while you decide.
         </p>
       </section>
 

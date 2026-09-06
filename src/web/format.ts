@@ -197,12 +197,12 @@ export function describeEvent(evt: ItemEvent): string {
       return "Unmarked as a look";
     case "promoted": {
       const swapOut = payloadString(p, "swap_out");
-      return swapOut ? `Promoted (swapped out an item)` : "Promoted to Now";
+      return swapOut ? "Added to Now (put another item aside)" : "Added to Now";
     }
     case "demoted": {
       const reason = payloadString(p, "reason");
       const known = REASON_LABELS as Record<string, string | undefined>;
-      return `Demoted: ${(reason && known[reason]) || reason || "no reason given"}`;
+      return `Put aside: ${(reason && known[reason]) || reason || "no reason given"}`;
     }
     case "completed": {
       const spawned = p.spawned;
@@ -232,9 +232,11 @@ export function describeEvent(evt: ItemEvent): string {
     case "calendar_error":
       return `Calendar error: ${payloadString(p, "message") ?? "unknown"}`;
     case "promote_rejected":
-      return "Promote refused: Now was full";
+      return "Could not add to Now: Now was full";
     case "reviewed":
-      return payloadString(p, "state") === "now" ? "Reviewed: still on it" : "Reviewed and kept";
+      return payloadString(p, "state") === "now"
+        ? "Reviewed: kept in Now"
+        : "Reviewed: kept for later";
     case "started":
       return "Started the clock";
     default:

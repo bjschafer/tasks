@@ -61,7 +61,7 @@ test("promoting an unclaimed item claims it in one press", async ({ page, reques
   await page.goto("/backlog");
   const card = page.locator(".item-card", { hasText: title });
   await expect(card).toBeVisible();
-  await card.getByRole("button", { name: "Promote", exact: true }).click();
+  await card.getByRole("button", { name: "Add to Now", exact: true }).click();
 
   // No size prompt and no swap prompt: it leaves the backlog on its own, and
   // waiting for that is also what keeps the promote from being cut off by the
@@ -249,7 +249,7 @@ test("the item page can move an item without going back to a list", async ({ pag
 
   await page.goto(`/items/${item.id}`);
   await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
-  await page.getByRole("button", { name: "Promote" }).click();
+  await page.getByRole("button", { name: "Add to Now" }).click();
 
   await expect(page.locator(".detail-summary")).toContainText("In Now");
   await expect(page.getByRole("button", { name: "Complete" })).toBeVisible();

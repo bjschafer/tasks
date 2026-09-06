@@ -17,7 +17,7 @@ export function ReasonPicker({ open, item, onSelect, onClose }: Props) {
 
   return (
     <dialog ref={ref} className="picker-dialog" onClose={onClose}>
-      <h2>Why demote this item</h2>
+      <h2>Why put this item aside?</h2>
       {item && <p className="dialog-item-title">{item.title}</p>}
       <div className="picker-grid">
         {DEMOTE_REASONS.map((reason) => (

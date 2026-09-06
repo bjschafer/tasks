@@ -958,6 +958,25 @@ dialog.picker-dialog::backdrop {
   font-size: 0.875em;
 }
 
+.review-due {
+  align-self: center;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.875em;
+  font-weight: 600;
+}
+
+.review-due.soon {
+  border-color: var(--anyone);
+}
+
+.review-due.overdue {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 .review-actions {
   display: flex;
   flex-direction: column;
@@ -978,6 +997,40 @@ dialog.picker-dialog::backdrop {
 
 .review-primary {
   font-weight: 700;
+}
+
+.review-break {
+  margin-top: 24px;
+  padding: 32px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: center;
+}
+
+.review-break p {
+  color: var(--text-dim);
+}
+
+.review-break-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.review-now-link {
+  min-height: var(--tap-min);
+  padding: 10px 16px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 500;
+  text-decoration: none;
 }
 
 /* Bottom nav */

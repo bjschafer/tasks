@@ -39,10 +39,10 @@ export async function buildDigest(
         if (!i.touched_at) return oldest;
         return !oldest || i.touched_at < oldest ? i.touched_at : oldest;
       }, undefined);
-      const daysUntouched = oldestTouched
+      const daysSinceActivity = oldestTouched
         ? Math.floor((now - Date.parse(oldestTouched)) / DAY_MS)
         : 0;
-      nowSegment += `, ${plural(staleItems.length, "stale")} for ${plural(daysUntouched, "day")}`;
+      nowSegment += `, ${staleItems.length} ready for a check-in after ${plural(daysSinceActivity, "day")}`;
     }
   }
 

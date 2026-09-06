@@ -289,7 +289,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         <div className="detail-actions">
           {detail.state === "backlog" && (
             <button type="button" onClick={() => promote.start(detail)}>
-              Promote
+              Add to Now
             </button>
           )}
           {detail.state === "now" && (
@@ -298,7 +298,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
                 Complete
               </button>
               <button type="button" className="secondary" onClick={() => setDemoting(true)}>
-                Demote
+                Put aside
               </button>
             </>
           )}
@@ -406,7 +406,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         item={promote.sizeTarget}
         onSelect={promote.chooseSize}
         onClose={promote.cancel}
-        title="Pick a size to promote"
+        title="Pick a size to add to Now"
       />
       <SwapDialog
         now={promote.swapTarget?.now ?? null}

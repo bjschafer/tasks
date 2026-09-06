@@ -142,7 +142,7 @@ export function Patterns() {
             </li>
             <li className="stat-tile">
               <span className="stat-value">{bucket.counts.promoted}</span>
-              <span className="stat-label">promoted</span>
+              <span className="stat-label">added to Now</span>
             </li>
             <li className="stat-tile">
               <span className="stat-value">{bucket.counts.demoted}</span>
@@ -168,10 +168,10 @@ export function Patterns() {
             </li>
             <li>
               {bucket.cap_hit_rate === null
-                ? "No promotes yet."
+                ? "Nothing added to Now yet."
                 : bucket.cap_hit_rate === 0
                   ? "Now never filled up."
-                  : `Now was full on ${pct(bucket.cap_hit_rate)} of promote attempts.`}
+                  : `Now was full on ${pct(bucket.cap_hit_rate)} of attempts to add something.`}
             </li>
             <li>
               {bucket.counts.looks_completed === 0

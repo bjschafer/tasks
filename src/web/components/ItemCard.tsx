@@ -51,7 +51,7 @@ export function ItemCard({ item, actions, selected, focused, showStale, extra }:
           {item.state === "done" && <span className="badge badge-done">Done</span>}
           {item.state === "dropped" && <span className="badge badge-dropped">Dropped</span>}
           {item.is_look && <span className="badge badge-look">Look</span>}
-          {stale && <span className="badge badge-stale">Stale</span>}
+          {stale && <span className="badge badge-stale">Check in</span>}
           {due && (
             <span
               className={`badge badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}
@@ -79,7 +79,8 @@ export function ItemCard({ item, actions, selected, focused, showStale, extra }:
         )}
         {stale && item.touched_at && (
           <p className="item-stale-line">
-            Untouched for {timeSince(item.touched_at)}. Decide in <Link to="/review">Review</Link>.
+            Last activity {timeSince(item.touched_at)} ago.{" "}
+            <Link to="/review">Still relevant?</Link>
           </p>
         )}
         {finished && item.found && <p className="item-found">Found: {item.found}</p>}
