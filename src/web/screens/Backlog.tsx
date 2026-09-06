@@ -143,7 +143,7 @@ export function Backlog() {
           className="sort-select"
           aria-label="Sort the backlog"
           value={sort}
-          onChange={(e) => setPref(SORT_PREF, e.target.value)}
+          onChange={(e) => void setPref(SORT_PREF, e.target.value)}
         >
           {BACKLOG_SORTS.map(({ value, label }) => (
             <option key={value} value={value}>

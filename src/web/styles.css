@@ -1438,6 +1438,19 @@ button.cap-badge.secondary {
   margin-top: 18px;
 }
 
+.now-others-toggle {
+  width: 100%;
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+}
+
+#other-now-items {
+  margin-top: 12px;
+}
+
 /* Sits directly above the card's own actions, so it uses the same gap and
    the same button width; otherwise the look's Start button reads as a
    second, wider action row. */

@@ -35,10 +35,11 @@ interface AppContextValue {
   refreshMe: () => void;
   /**
    * Writes one key of the user's prefs (spec §10: prefs drive layout). The
-   * new value shows immediately; the PATCH follows and only surfaces if it
-   * fails, since a layout choice is not worth blocking a screen on.
+   * new value shows immediately, then rolls back and surfaces the error if
+   * the PATCH fails. The boolean lets flows that pair a preference with an
+   * item write distinguish a persisted layout choice from a failed one.
    */
-  setPref: (key: string, value: unknown) => void;
+  setPref: (key: string, value: unknown) => Promise<boolean>;
   reportError: (err: unknown) => void;
   /** Unread notification count, polled every 30s and on focus (spec §10). */
   unread: number;
@@ -241,11 +242,23 @@ function Shell() {
   );
 
   const setPref = useCallback(
-    (key: string, value: unknown) => {
-      if (!me) return;
+    async (key: string, value: unknown) => {
+      if (!me) return false;
+      const previous = me;
       const prefs = { ...me.prefs, [key]: value };
       setMe({ ...me, prefs });
-      patchMe({ prefs }).catch(reportError);
+      try {
+        const saved = await patchMe({ prefs });
+        setMe(saved);
+        return true;
+      } catch (err) {
+        setMe((current) => {
+          if (!current || current.email !== previous.email) return current;
+          return Object.is(current.prefs[key], value) ? previous : current;
+        });
+        reportError(err);
+        return false;
+      }
     },
     [me, reportError],
   );

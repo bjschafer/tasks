@@ -9,7 +9,7 @@ const LOOK_MS = LOOK_MINUTES * 60_000;
 interface Props {
   item: Item;
   /** Called after /start succeeds, so the parent can refetch view=now. */
-  onStarted: () => void;
+  onStarted: (item: Item) => void | Promise<void>;
   /** Opens the same CompleteDialog the card's own Complete button uses. */
   onComplete: () => void;
   onError: (err: unknown) => void;
@@ -24,7 +24,10 @@ interface Props {
  */
 export function LookTimer({ item, onStarted, onComplete, onError }: Props) {
   const [now, setNow] = useState(() => Date.now());
-  const startedAt = item.started_at ? new Date(item.started_at).getTime() : null;
+  const [localStartedAt, setLocalStartedAt] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const startedAtValue = item.started_at ?? localStartedAt;
+  const startedAt = startedAtValue ? new Date(startedAtValue).getTime() : null;
   const elapsed = startedAt !== null ? now - startedAt : null;
   const running = elapsed !== null && elapsed < LOOK_MS;
 
@@ -35,20 +38,25 @@ export function LookTimer({ item, onStarted, onComplete, onError }: Props) {
   }, [running]);
 
   const handleStart = async () => {
+    if (starting) return;
+    setStarting(true);
     try {
-      await startItem(item.id);
+      const started = await startItem(item.id);
+      setLocalStartedAt(started.started_at ?? new Date().toISOString());
       setNow(Date.now());
-      onStarted();
+      await onStarted(started);
     } catch (err) {
       onError(err);
+    } finally {
+      setStarting(false);
     }
   };
 
   if (startedAt === null) {
     return (
       <div className="look-timer">
-        <button type="button" onClick={() => void handleStart()}>
-          Start 15 minutes
+        <button type="button" disabled={starting} onClick={() => void handleStart()}>
+          {starting ? "Starting…" : "Start 15 minutes"}
         </button>
       </div>
     );
@@ -63,9 +71,10 @@ export function LookTimer({ item, onStarted, onComplete, onError }: Props) {
         <button
           type="button"
           className="secondary look-timer-restart"
+          disabled={starting}
           onClick={() => void handleStart()}
         >
-          Restart
+          {starting ? "Restarting…" : "Restart"}
         </button>
       </div>
     );

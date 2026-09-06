@@ -284,7 +284,7 @@ export async function keep(c: AppContext): Promise<Response> {
   return c.json(await reload(env, id));
 }
 
-/** Starts (or restarts) a look's 15-minute clock (spec §7.2, R11 touch). */
+/** Records beginning work; for a Look this also (re)starts its clock. */
 export async function start(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");

@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import type { DemoteReason, Item, RepeatInput, SpawnInput } from "../../shared/api";
 import { FOCUS_ITEM_PREF } from "../../shared/api";
 import { useApp } from "../App";
-import { completeItem, demoteItem, getItems, reviewNext } from "../api";
+import { completeItem, demoteItem, getItems, reviewNext, startItem } from "../api";
 import { CaptureForm } from "../components/CaptureForm";
 import { CompleteDialog } from "../components/CompleteDialog";
 import { ItemCard } from "../components/ItemCard";
 import { LookTimer } from "../components/LookTimer";
-import { MoreMenu } from "../components/MoreMenu";
 import { NowSettingsDialog } from "../components/NowSettingsDialog";
 import { ReasonPicker } from "../components/ReasonPicker";
 import { usePolling } from "../hooks";
@@ -22,12 +21,21 @@ export function Now() {
   const [completeTarget, setCompleteTarget] = useState<Item | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
+  const [othersState, setOthersState] = useState<{ focusId: string | null; open: boolean }>({
+    focusId: null,
+    open: false,
+  });
+  const [focusPending, setFocusPending] = useState<string | null>(null);
+  const [localStarts, setLocalStarts] = useState<
+    Record<string, { promotedAt: string | null; startedAt: string }>
+  >({});
 
   const items = data?.items ?? [];
   const focusId =
     typeof me.prefs[FOCUS_ITEM_PREF] === "string" ? (me.prefs[FOCUS_ITEM_PREF] as string) : null;
   const focused = focusId ? (items.find((i) => i.id === focusId) ?? null) : null;
   const rest = focused ? items.filter((i) => i.id !== focused.id) : items;
+  const othersOpen = othersState.focusId === focusId && othersState.open;
 
   // The pin clears itself once the item it names has left Now (spec §10
   // item 1): completed, demoted, or reassigned. Guarded against every poll
@@ -38,8 +46,49 @@ export function Now() {
     if (data.items.some((i) => i.id === focusId)) return;
     if (clearedFocus.current === focusId) return;
     clearedFocus.current = focusId;
-    setPref(FOCUS_ITEM_PREF, null);
+    void setPref(FOCUS_ITEM_PREF, null).then((saved) => {
+      if (!saved) clearedFocus.current = null;
+    });
   }, [loading, focusId, data, setPref]);
+
+  const rememberStart = (item: Item) => {
+    const startedAt = item.started_at;
+    if (!startedAt) return;
+    setLocalStarts((current) => ({
+      ...current,
+      [item.id]: { promotedAt: item.promoted_at, startedAt },
+    }));
+  };
+
+  /**
+   * An ordinary task's first visible Work action records `started`, then pins
+   * it. Returning to anything already started only changes the pin, so merely
+   * focusing, rendering, polling, or expanding the list cannot add events or
+   * restart a Look clock.
+   */
+  const handleWork = async (item: Item) => {
+    if (focusPending) return;
+    setFocusPending(item.id);
+    try {
+      if (!item.is_look && !item.started_at) {
+        const started = await startItem(item.id);
+        rememberStart(started);
+        refetch();
+      }
+      await setPref(FOCUS_ITEM_PREF, item.id);
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setFocusPending(null);
+    }
+  };
+
+  const leaveFocus = async () => {
+    if (focusPending) return;
+    setFocusPending(focused?.id ?? null);
+    await setPref(FOCUS_ITEM_PREF, null);
+    setFocusPending(null);
+  };
 
   const handleDemote = async (reason: DemoteReason) => {
     if (!demoteTarget) return;
@@ -71,43 +120,78 @@ export function Now() {
     }
   };
 
-  const renderCard = (item: Item, isFocused: boolean) => (
-    <ItemCard
-      key={item.id}
-      item={item}
-      selected={route.name === "item" && route.id === item.id}
-      focused={isFocused}
-      showStale
-      extra={
-        item.is_look ? (
-          <LookTimer
-            item={item}
-            onStarted={refetch}
-            onComplete={() => setCompleteTarget(item)}
-            onError={reportError}
-          />
-        ) : undefined
-      }
-      actions={
-        <>
-          <button type="button" onClick={() => setCompleteTarget(item)}>
-            Complete
-          </button>
-          <button type="button" className="secondary" onClick={() => setDemoteTarget(item)}>
-            Demote
-          </button>
-          <MoreMenu
-            label={item.title}
-            actions={
-              isFocused
-                ? [{ label: "Unfocus", onSelect: () => setPref(FOCUS_ITEM_PREF, null) }]
-                : [{ label: "Focus", onSelect: () => setPref(FOCUS_ITEM_PREF, item.id) }]
-            }
-          />
-        </>
-      }
-    />
-  );
+  const renderCard = (item: Item, isFocused: boolean) => {
+    const localStart = localStarts[item.id];
+    const displayItem =
+      !item.started_at && localStart?.promotedAt === item.promoted_at
+        ? { ...item, started_at: localStart.startedAt }
+        : item;
+
+    return (
+      <ItemCard
+        key={item.id}
+        item={displayItem}
+        selected={route.name === "item" && route.id === item.id}
+        focused={isFocused}
+        showStale
+        extra={
+          displayItem.is_look ? (
+            <LookTimer
+              item={displayItem}
+              onStarted={async (started) => {
+                rememberStart(started);
+                refetch();
+                setFocusPending(item.id);
+                await setPref(FOCUS_ITEM_PREF, item.id);
+                setFocusPending(null);
+              }}
+              onComplete={() => setCompleteTarget(item)}
+              onError={reportError}
+            />
+          ) : undefined
+        }
+        actions={
+          <>
+            {!isFocused && (!displayItem.is_look || displayItem.started_at) && (
+              <button
+                type="button"
+                disabled={focusPending !== null}
+                onClick={() => void handleWork(displayItem)}
+              >
+                {focusPending === item.id
+                  ? displayItem.started_at
+                    ? "Returning…"
+                    : "Starting…"
+                  : displayItem.started_at
+                    ? "Return to this"
+                    : "Work on this"}
+              </button>
+            )}
+            <button
+              type="button"
+              className={isFocused ? undefined : "secondary"}
+              onClick={() => setCompleteTarget(item)}
+            >
+              Complete
+            </button>
+            <button type="button" className="secondary" onClick={() => setDemoteTarget(item)}>
+              Demote
+            </button>
+            {isFocused && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={focusPending !== null}
+                onClick={() => void leaveFocus()}
+              >
+                {focusPending === item.id ? "Leaving…" : "Leave focus"}
+              </button>
+            )}
+          </>
+        }
+      />
+    );
+  };
 
   return (
     <div className="screen">
@@ -154,10 +238,24 @@ export function Now() {
           <ul className="item-list">{renderCard(focused, true)}</ul>
         </>
       )}
-      {rest.length > 0 && (
+      {!focused && rest.length > 0 && (
+        <ul className="item-list">{rest.map((item) => renderCard(item, false))}</ul>
+      )}
+      {focused && rest.length > 0 && (
         <>
-          {focused && <h2 className="now-section-heading">Also in Now</h2>}
-          <ul className="item-list">{rest.map((item) => renderCard(item, false))}</ul>
+          <button
+            type="button"
+            className="now-others-toggle secondary"
+            aria-expanded={othersOpen}
+            aria-controls="other-now-items"
+            onClick={() => setOthersState({ focusId, open: !othersOpen })}
+          >
+            <span>{othersOpen ? "Hide other Now items" : "Show other Now items"}</span>
+            <span className="cap-badge">{rest.length}</span>
+          </button>
+          <section id="other-now-items" hidden={!othersOpen} aria-label="Other Now items">
+            <ul className="item-list">{rest.map((item) => renderCard(item, false))}</ul>
+          </section>
         </>
       )}
       <ReasonPicker

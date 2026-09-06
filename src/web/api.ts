@@ -170,7 +170,7 @@ export function keepItem(id: string): Promise<Item> {
   return request<Item>(`/items/${encodeURIComponent(id)}/keep`, { method: "POST" });
 }
 
-/** Starts the clock on a Now item (a look's 15 minutes): writes a `started` event. */
+/** Records beginning ordinary work or (re)starts a Look clock on a Now item. */
 export function startItem(id: string): Promise<Item> {
   return request<Item>(`/items/${encodeURIComponent(id)}/start`, { method: "POST" });
 }

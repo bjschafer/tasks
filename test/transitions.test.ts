@@ -384,7 +384,19 @@ describe("start", () => {
     expect(await res.json()).toMatchObject({ error: "invalid_transition" });
   });
 
-  it("sets started_at on a now item, and a second start restarts it", async () => {
+  it("records starting an ordinary now item", async () => {
+    const item = await createItem({ size: "15m" });
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
+
+    const res = await api("POST", `/items/${item.id}/start`, undefined, await as(BRAXTON));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Item).started_at).not.toBeNull();
+
+    const events = await eventsFor(item.id);
+    expect(events.filter((event) => event.type === "started")).toHaveLength(1);
+  });
+
+  it("sets started_at on a look, and a second explicit start restarts it", async () => {
     const item = await createItem({ is_look: true });
     await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
 

@@ -172,7 +172,7 @@ Written on every transition. `payload` fields listed per type.
 | `calendar_error`                        | `{message}`                                                                                         |
 | `promote_rejected`                      | `{code}` (the 409 code; feeds `cap_hit_rate`)                                                       |
 | `reviewed`                              | `{state}` (`backlog` or `now` at the time)                                                          |
-| `started`                               | `{}` (a Now item's clock was started; R11 touch)                                                    |
+| `started`                               | `{}` (work began on a Now item; for a Look, its clock was started; R11 touch)                       |
 
 `reviewed` and `started` change no state. They exist so that "I looked at
 this and decided to keep it" and "I began" both count as touching the item,
@@ -234,9 +234,9 @@ POST  /items/:id/promote    {swap_out?}  rules R2, R3, R5
 POST  /items/:id/demote     {reason}     rule R6
 POST  /items/:id/keep                    backlog or now: writes `reviewed`,
                                          changes nothing else (R11 touch)
-POST  /items/:id/start                   now only: writes `started` (the look
-                                         timer's clock); a second start
-                                         restarts it
+POST  /items/:id/start                   now only: writes `started`; for a Look
+                                         this starts its timer, and a second
+                                         explicit start restarts it
 POST  /items/:id/complete   {found?, spawn?: {title, size, note?} | [...],
                              repeat?: {after_days}}
                                          rule R7; spawn creates backlog item(s)
@@ -351,7 +351,7 @@ Capture stays dumb on purpose: no sizing, no splitting, no AI at the point of ca
 
 One PWA served by the Worker. Per-user prefs from `/me` drive layout.
 
-1. **Now** — the actor's Now items (cap shown as `n/5`), oldest promotion first. Each card says how long it has been in Now, and a stale one (R11) says so and links to Review. Looks are visually distinct and show the 15-minute rule inline; a look in Now has a **Start** button that calls `/start` and then shows a live 15-minute countdown from `started_at`, and when it runs out the card says so and leads to Complete. One item can be pinned as the thing being done right now (`prefs.focus_item`); it renders first, in its own slot, and the pin clears itself when the item leaves Now. Tapping the cap badge opens the Now settings: `now_cap` and `now_stale_days`. Actions: complete, demote (reason picker), start (looks), focus, open.
+1. **Now** — the actor's Now items (cap shown as `n/5`), oldest promotion first. Each card says how long it has been in Now, and a stale one (R11) says so and links to Review. An ordinary task has a prominent **Work on this** action: the first use writes `started` and pins the task in `prefs.focus_item`; an already-started task instead says **Return to this** and only changes the pin. Looks use their single existing **Start 15 minutes** action to write `started`, begin the countdown, and pin the task; only the explicit Restart control resets that clock. The focused item renders prominently in its own Doing slot, while the other Now items are collapsed behind a keyboard- and touch-accessible control with a count. Expanding, rendering, polling, and focusing an already-started task write no start events. The focused card has a visible **Leave focus** action, and choosing another item switches focus without demotion. The pin survives reload and clears itself when the item leaves the actor's Now list. Preference failures roll back the optimistic focus and are surfaced; a failed `/start` never presents the task as started or focused. The existing Complete dialog, demotion flow, cap behavior, and visible Capture action remain. Tapping the cap badge opens the Now settings: `now_cap` and `now_stale_days`.
 2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's. A sort control offers oldest first (the default), newest first, due soonest, and quickest first; undated and unsized items sort last, and age is always the tiebreak. The choice is stored as `prefs.backlog_sort` so it follows the person between devices. Ordering is a display choice the screen makes over the whole view the API returned, not a rule the API enforces. Actions: promote (size picker if unsized; swap dialog on `now_full`), mark-look, claim, reassign, drop.
 3. **Review** — has separate Recent captures and Aging items modes and calls `/review/next` in a loop. One item on screen. Shows the selected mode's count remaining and a Mine / Anyone chip. Now links directly to Recent captures with the actor's count. A recent backlog capture offers Do soon (normal promotion), Keep for later (`/keep`), Look, Split, and Drop. Aging backlog items use the same actions labeled promote / keep / look / split / drop. For a stale Now item (R11) the card says how long it has sat in Now and the buttons are: still on it (`/keep`) / demote (reason picker) / look / split / drop. Loading and request failures remain distinct from an empty queue; a repeated item after a successful action is shown as an error rather than a false completion.
 4. **Done** — completed and dropped items, last 30 days, with a link to **Patterns**. A dropped item's detail page can restore it to the backlog.
@@ -407,7 +407,7 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - A new web, share, or Shortcut capture is immediately returned by `/review/next?mode=recent`, even when it already has an assignee and size. Keep removes it across reloads without removing it from Backlog.
 - Recent capture sorting excludes automatic spawn, split, and repeat output. Its 7-day window does not mark older backlog items processed; reassignment resets the decision boundary so the current recipient sees the handoff.
 - Recent and aging responses name their mode and count only that queue. The daily digest's review segment continues to use aging Review only.
-- `POST /start` on a look in Now sets `started_at` on `view=now`; on a backlog item it returns `invalid_transition`.
+- `POST /start` on an ordinary task or Look in Now sets `started_at` on `view=now`; on a backlog item it returns `invalid_transition`. Starting an ordinary task focuses it, while returning to it, reloading, polling, or revealing other Now items does not write another `started` event. Starting a Look also focuses it without adding a second Start control or resetting its timer except through explicit Restart.
 - Completing with `repeat: {after_days: 7}` creates a backlog item with the same title and assignee, `spawned_from` the original, `due_at` seven days out, and a `created{source:'repeat'}` event.
 - `/stats.counts.reviewed` increments on `POST /keep`.
 - With `digest_hour` unset, the scheduled handler sends nothing. With it set to the current hour in `digest_tz` and something to say, it pushes one message to that user; a user with an empty Now and nothing to review gets none.
