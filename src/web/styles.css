@@ -940,6 +940,10 @@ dialog.picker-dialog::backdrop {
 }
 
 .review-mode-row a.chip {
+  /* Links do not get a button's native content centering. Make their
+     44px tap target center its label just like the Mine / Anyone buttons. */
+  display: inline-flex;
+  align-items: center;
   color: var(--text);
   text-decoration: none;
 }
