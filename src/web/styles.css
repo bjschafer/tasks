@@ -114,9 +114,15 @@ h2 {
   gap: 8px;
 }
 
+.review-entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: -8px 0 16px;
+}
+
 .recent-review-entry {
   min-height: var(--tap-min);
-  margin: -8px 0 16px;
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -669,6 +675,20 @@ textarea {
   font-size: 0.85em;
 }
 
+.resurface-warning {
+  color: var(--danger);
+  font-size: 0.9em;
+}
+
+.dialog-actions .resurface-cancel {
+  flex-basis: 100%;
+  margin-right: auto;
+}
+
+.resurface-dialog .dialog-actions {
+  flex-wrap: wrap;
+}
+
 .spawn-fields {
   display: flex;
   flex-direction: column;
@@ -985,7 +1005,7 @@ dialog.picker-dialog::backdrop {
 
 .review-secondary {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(2, 1fr);
   gap: 12px;
 }
 

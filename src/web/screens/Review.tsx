@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DemoteReason, Item, ReviewMode } from "../../shared/api";
 import { useApp } from "../App";
-import { demoteItem, dropItem, keepItem, markLook, reviewNext } from "../api";
+import {
+  cancelResurface,
+  demoteItem,
+  dropItem,
+  keepItem,
+  markLook,
+  reviewNext,
+  scheduleResurface,
+} from "../api";
 import { DropDialog } from "../components/DropDialog";
 import { ReasonPicker } from "../components/ReasonPicker";
+import { ResurfaceDialog } from "../components/ResurfaceDialog";
 import { SizePicker } from "../components/SizePicker";
 import { SplitDialog } from "../components/SplitDialog";
 import { SwapDialog } from "../components/SwapDialog";
@@ -39,6 +48,7 @@ export function Review({ mode }: { mode: ReviewMode }) {
   const [dropTarget, setDropTarget] = useState<Item | null>(null);
   const [splitTarget, setSplitTarget] = useState<Item | null>(null);
   const [demoting, setDemoting] = useState(false);
+  const [resurfaceTarget, setResurfaceTarget] = useState<Item | null>(null);
   const lastSeenId = useRef<string | null>(null);
   const requestId = useRef(0);
 
@@ -183,6 +193,19 @@ export function Review({ mode }: { mode: ReviewMode }) {
     }
   };
 
+  const handleResurface = async (date: string, timeZone: string) => {
+    if (!resurfaceTarget) return false;
+    try {
+      await scheduleResurface(resurfaceTarget.id, { date, time_zone: timeZone });
+      setResurfaceTarget(null);
+      recordDecision();
+      return true;
+    } catch (err) {
+      reportError(err);
+      return false;
+    }
+  };
+
   const isNow = current?.state === "now";
   const isRecent = mode === "recent";
   const due = current?.due_at ? dueLabel(current.due_at) : null;
@@ -317,6 +340,13 @@ export function Review({ mode }: { mode: ReviewMode }) {
                   <button type="button" className="secondary" onClick={() => void handleKeep()}>
                     Keep for later
                   </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setResurfaceTarget(current)}
+                  >
+                    {current.resurface ? "Reschedule" : "Bring back…"}
+                  </button>
                   <button type="button" className="secondary" onClick={() => void handleLook()}>
                     Look
                   </button>
@@ -355,6 +385,23 @@ export function Review({ mode }: { mode: ReviewMode }) {
         onClose={() => setDemoting(false)}
       />
       <DropDialog item={dropTarget} onSubmit={handleDrop} onClose={() => setDropTarget(null)} />
+      <ResurfaceDialog
+        item={resurfaceTarget}
+        onSubmit={handleResurface}
+        onCancelSchedule={async () => {
+          if (!resurfaceTarget) return false;
+          try {
+            await cancelResurface(resurfaceTarget.id);
+            setResurfaceTarget(null);
+            recordDecision();
+            return true;
+          } catch (err) {
+            reportError(err);
+            return false;
+          }
+        }}
+        onClose={() => setResurfaceTarget(null)}
+      />
       <SplitDialog
         item={splitTarget}
         onDone={() => {

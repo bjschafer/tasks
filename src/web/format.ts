@@ -239,6 +239,10 @@ export function describeEvent(evt: ItemEvent): string {
         : "Reviewed: kept for later";
     case "started":
       return "Started the clock";
+    case "resurface_scheduled":
+      return `Set to come back on ${payloadString(p, "date") ?? "a later date"}`;
+    case "resurface_canceled":
+      return "Canceled its bring-back date";
     default:
       return evt.type;
   }

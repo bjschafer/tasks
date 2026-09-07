@@ -13,6 +13,7 @@ import { useApp } from "../App";
 import {
   ApiRequestError,
   addToCalendar,
+  cancelResurface,
   completeItem,
   demoteItem,
   dropItem,
@@ -20,10 +21,12 @@ import {
   patchItem,
   removeFromCalendar,
   restoreItem,
+  scheduleResurface,
 } from "../api";
 import { CompleteDialog } from "../components/CompleteDialog";
 import { DropDialog } from "../components/DropDialog";
 import { ReasonPicker } from "../components/ReasonPicker";
+import { ResurfaceDialog } from "../components/ResurfaceDialog";
 import { SizePicker } from "../components/SizePicker";
 import { SplitDialog } from "../components/SplitDialog";
 import { SwapDialog } from "../components/SwapDialog";
@@ -82,6 +85,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
   const [dropping, setDropping] = useState(false);
   const [calendarBusy, setCalendarBusy] = useState(false);
   const [calendarError, setCalendarError] = useState("");
+  const [resurfacing, setResurfacing] = useState(false);
 
   const load = useCallback(() => {
     getItem(id)
@@ -284,13 +288,30 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
             </dd>
           </div>
         )}
+        {detail.resurface && (
+          <div className="wide">
+            <dt>Comes back</dt>
+            <dd>
+              {new Date(`${detail.resurface.date}T00:00:00`).toLocaleDateString(undefined, {
+                weekday: "long",
+                month: "short",
+                day: "numeric",
+              })}
+            </dd>
+          </div>
+        )}
       </dl>
       {(detail.state === "backlog" || detail.state === "now") && (
         <div className="detail-actions">
           {detail.state === "backlog" && (
-            <button type="button" onClick={() => promote.start(detail)}>
-              Add to Now
-            </button>
+            <>
+              <button type="button" onClick={() => promote.start(detail)}>
+                Add to Now
+              </button>
+              <button type="button" className="secondary" onClick={() => setResurfacing(true)}>
+                {detail.resurface ? "Reschedule" : "Bring back…"}
+              </button>
+            </>
           )}
           {detail.state === "now" && (
             <>
@@ -429,6 +450,32 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         item={dropping ? detail : null}
         onSubmit={handleDrop}
         onClose={() => setDropping(false)}
+      />
+      <ResurfaceDialog
+        item={resurfacing ? detail : null}
+        onSubmit={async (date, timeZone) => {
+          try {
+            await scheduleResurface(id, { date, time_zone: timeZone });
+            setResurfacing(false);
+            load();
+            return true;
+          } catch (err) {
+            reportError(err);
+            return false;
+          }
+        }}
+        onCancelSchedule={async () => {
+          try {
+            await cancelResurface(id);
+            setResurfacing(false);
+            load();
+            return true;
+          } catch (err) {
+            reportError(err);
+            return false;
+          }
+        }}
+        onClose={() => setResurfacing(false)}
       />
       <SplitDialog
         item={splitting ? detail : null}

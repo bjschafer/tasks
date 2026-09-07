@@ -31,6 +31,7 @@ import type {
   ReassignBody,
   ReviewNextResponse,
   ReviewMode,
+  ScheduleResurfaceBody,
   SeenBody,
   SeenResponse,
   SplitBody,
@@ -168,6 +169,17 @@ export function demoteItem(id: string, body: DemoteBody): Promise<Item> {
 /** Review's "keep" / "still on it": writes a `reviewed` event, changes no state. */
 export function keepItem(id: string): Promise<Item> {
   return request<Item>(`/items/${encodeURIComponent(id)}/keep`, { method: "POST" });
+}
+
+export function scheduleResurface(id: string, body: ScheduleResurfaceBody): Promise<Item> {
+  return request<Item>(`/items/${encodeURIComponent(id)}/resurface`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function cancelResurface(id: string): Promise<Item> {
+  return request<Item>(`/items/${encodeURIComponent(id)}/resurface`, { method: "DELETE" });
 }
 
 /** Records beginning ordinary work or (re)starts a Look clock on a Now item. */

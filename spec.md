@@ -135,6 +135,7 @@ Rules are enforced in the API. A client that violates one gets a `409` with a ma
 | R10 | Guests only touch `scope='all'`.                | All handlers filter by scope for `role='guest'`.                                                                                                                                                                                                                                                                     |
 | R11 | Now goes stale.                                 | A `now` item with no event for `prefs.now_stale_days` days (default 3, 1..30) is `stale`: `/review/next` returns it ahead of backlog items until it is kept, demoted, completed, or dropped.                                                                                                                         |
 | R12 | Direct captures need a sorting decision.        | `/review/next?mode=recent` returns backlog items captured from web, share, or Shortcut in the last 7 days when no `reviewed`, `promoted`, or `split` event follows the latest creation/reassignment boundary. Reassignment starts a new boundary for the recipient. Automatic spawn/split/repeat items are excluded. |
+| R13 | A bring-back date defers backlog review.        | `POST /items/:id/resurface` records a local date, IANA time zone, and derived UTC instant in an event. While active it suppresses recent and ordinary aging review; on the chosen local day it enters aging Review until a decision consumes it.                                                                     |
 
 Demote reasons: `blocked`, `not_today`, `wrong_size`, `swapped`, `reassigned`.
 
@@ -173,6 +174,8 @@ Written on every transition. `payload` fields listed per type.
 | `promote_rejected`                      | `{code}` (the 409 code; feeds `cap_hit_rate`)                                                       |
 | `reviewed`                              | `{state}` (`backlog` or `now` at the time)                                                          |
 | `started`                               | `{}` (work began on a Now item; for a Look, its clock was started; R11 touch)                       |
+| `resurface_scheduled`                   | `{date, time_zone, resurface_at}`                                                                   |
+| `resurface_canceled`                    | `{date}`                                                                                            |
 
 `reviewed` and `started` change no state. They exist so that "I looked at
 this and decided to keep it" and "I began" both count as touching the item,
@@ -183,6 +186,16 @@ enter recent capture sorting. Edits, size choices, claims, merely opening a
 queue, and canceled dialogs are not decisions. A successful promotion leaves
 recent sorting by state and remains decided if it is later demoted.
 `created.assignee` is written only when the item was captured for someone other than the actor. It records who the item was _for at the time_, which is what §14 reads; the `items.assignee` column has since moved on.
+
+Resurfacing is assignee-oriented item metadata, not a private reminder. A
+`resurface_scheduled` event stores the chosen `YYYY-MM-DD`, the browser's IANA
+zone, and the first instant of that local date in UTC. A later schedule
+replaces it. A later `resurface_canceled`, `reviewed`, `promoted`, `split`,
+`completed`, `dropped`, or `restored` consumes it. Edits, claims, and
+reassignment do not: a handoff carries the schedule to the new assignee,
+including `anyone`. Completion and drop also exclude the item by state;
+restore does not revive the old schedule. Reads derive the active value from
+all event rows, never only the detail page's last 20 events.
 
 ## 7. API
 
@@ -237,6 +250,11 @@ POST  /items/:id/keep                    backlog or now: writes `reviewed`,
 POST  /items/:id/start                   now only: writes `started`; for a Look
                                          this starts its timer, and a second
                                          explicit start restarts it
+POST  /items/:id/resurface {date, time_zone}
+                                         backlog only; records/replaces an
+                                         assignee-oriented bring-back date
+DELETE /items/:id/resurface              backlog only; cancels an active date;
+                                         no-op when none is active
 POST  /items/:id/complete   {found?, spawn?: {title, size, note?} | [...],
                              repeat?: {after_days}}
                                          rule R7; spawn creates backlog item(s)
@@ -279,15 +297,19 @@ GET   /review/next?assignee=me|anyone&mode=aging|recent
         or null. `remaining` counts only the named mode and assignee queue.
         mode defaults to `aging` for compatibility.
         aging: first any stale Now item (R11; assignee=me only, since Now has
-        an owner), oldest promoted first, then backlog items for that assignee
-        not touched in the last 7 days, oldest first. "Touched" = any event,
-        including `reviewed`. The item carries the same derived fields as
-        view=now.
+        an owner), oldest promoted first; then backlog items whose active
+        bring-back instant has arrived, earliest first; then backlog items for
+        that assignee not touched in the last 7 days, oldest first. An active
+        future bring-back schedule suppresses ordinary aging. "Touched" = any
+        event, including `reviewed`. The item carries the same derived fields
+        as view=now plus its active resurface value when applicable.
         recent: backlog items whose `created.source` is web, share, or
         shortcut, created in the last 7 days, with no sorting decision after
         the latest creation/reassignment boundary, oldest first. The bounded
         window prevents a historical migration queue; items receive no hidden
         processed marker when they age out and may enter aging Review normally.
+        Scheduling is a sorting decision, and an active schedule remains out
+        of recent mode after reassignment so it can travel to the recipient.
 
 GET   /digest
       → {body}                           what the daily digest (§15) would say
@@ -353,7 +375,7 @@ One PWA served by the Worker. Per-user prefs from `/me` drive layout.
 
 1. **Now** — the actor's Now items (cap shown as `n/5`), oldest promotion first. Each card says how long it has been in Now, and a stale one (R11) is labeled **Check in**, says when its last activity occurred, and links to Review with **Still relevant?** An ordinary task has a prominent **Work on this** action: the first use writes `started` and pins the task in `prefs.focus_item`; an already-started task instead says **Return to this** and only changes the pin. Looks use their single existing **Start 15 minutes** action to write `started`, begin the countdown, and pin the task; only the explicit Restart control resets that clock. The focused item renders prominently in its own Doing slot, while the other Now items are collapsed behind a keyboard- and touch-accessible control with a count. Expanding, rendering, polling, and focusing an already-started task write no start events. The focused card has a visible **Leave focus** action, and choosing another item switches focus without demotion. The pin survives reload and clears itself when the item leaves the actor's Now list. Preference failures roll back the optimistic focus and are surfaced; a failed `/start` never presents the task as started or focused. The existing Complete dialog, demotion flow, cap behavior, and visible Capture action remain. User-facing demotion actions say **Put aside** while retaining the `demoted` event and required reason. Tapping the cap badge opens the Now settings: `now_cap` and `now_stale_days`.
 2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's. A sort control offers oldest first (the default), newest first, due soonest, and quickest first; undated and unsized items sort last, and age is always the tiebreak. The choice is stored as `prefs.backlog_sort` so it follows the person between devices. Ordering is a display choice the screen makes over the whole view the API returned, not a rule the API enforces. Actions: **Add to Now** (the normal promote transition, with a size picker if unsized and swap dialog on `now_full`), mark-look, claim, reassign, drop.
-3. **Review** — has separate Recent captures and Check-ins modes (the latter is API `mode=aging`) and calls `/review/next` one item at a time. A visit offers a batch of three explicit decisions and shows progress through that batch instead of foregrounding the full queue count. After the third successful decision it fetches no unseen item and offers **Go to Now** or **Review more**, which begins another batch of three. If fewer than three items remain, the mode ends naturally. Merely viewing, canceling or failing an action does not increment progress; leaving or reloading does not decide unseen items. A Mine / Anyone chip switches queues and starts a fresh batch. Now links directly to Recent captures with the actor's count. Backlog items offer **Add to Now** (normal promotion), Keep for later (`/keep`), Look, Split, and Drop. A stale Now item (R11) asks **Still relevant?** and offers Keep in Now (`/keep`), Put aside (the normal reason picker and demote transition), Look, Split, and Drop. Real due and overdue dates remain visible. Loading and request failures remain distinct from an empty queue; a repeated item after a successful action is shown as an error rather than a false completion.
+3. **Review** — has separate Recent captures and Check-ins modes (the latter is API `mode=aging`) and calls `/review/next` one item at a time. A visit offers a batch of three explicit decisions and shows progress through that batch instead of foregrounding the full queue count. After the third successful decision it fetches no unseen item and offers **Go to Now** or **Review more**, which begins another batch of three. If fewer than three items remain, the mode ends naturally. Merely viewing, canceling or failing an action does not increment progress; leaving or reloading does not decide unseen items. A Mine / Anyone chip switches queues and starts a fresh batch. Now links directly to both modes with the actor's separate counts. Backlog items offer **Add to Now** (normal promotion), Keep for later (`/keep`), Bring back on a local date, Look, Split, and Drop. A stale Now item (R11) asks **Still relevant?** and offers Keep in Now (`/keep`), Put aside (the normal reason picker and demote transition), Look, Split, and Drop. Real due and overdue dates remain visible, and choosing a bring-back day after an earlier deadline warns that the deadline remains. Loading and request failures remain distinct from an empty queue; a repeated item after a successful action is shown as an error rather than a false completion.
 4. **Done** — completed and dropped items, last 30 days, with a link to **Patterns**. A dropped item's detail page can restore it to the backlog.
 5. **Patterns** — renders `/stats` in plain language: the counts, median time in Now, cap hit rate, demote reasons as a bar list, look conversion, backlog age; 7 and 30 day windows; per-person for members. Text and CSS bars, no chart library. This is the only place the event log is read back, and the reason it is kept.
 6. **Inbox** — see §14.5. Also hosts the digest setting (§15).
@@ -365,6 +387,12 @@ It is disabled with a line of explanation until the item has a date, and it
 says so plainly when the calendar write fails, because a failure means the
 event is not there. A card for an item that is on the calendar carries a small
 marker; a date alone gets none.
+
+Bring back: a backlog item's Review actions and detail page can schedule,
+reschedule, or cancel one local calendar day. The item stays in Backlog and
+searchable throughout. It returns through Check-ins and the matching Now
+count, not as an exact-time notification. A Now item must first use the normal
+Put aside transition. This control never writes `due_at` or `calendar_uid`.
 
 Complete-and-repeat: the complete dialog offers "do this again in" with a few presets (1 day, 3 days, a week, 2 weeks, a month) and a custom number of days; on confirm it sends `repeat`.
 
@@ -408,6 +436,8 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - Recent capture sorting excludes automatic spawn, split, and repeat output. Its 7-day window does not mark older backlog items processed; reassignment resets the decision boundary so the current recipient sees the handoff.
 - Recent and aging responses name their mode and count only that queue. The daily digest's review segment continues to use aging Review only.
 - Review stops after three successful decisions without fetching a fourth item, then can go directly to Now or begin another batch. Canceled or failed actions do not advance the batch; a shorter queue ends naturally; due and overdue labels remain visible.
+- Scheduling a backlog item removes it from recent and aging Review until the first instant of the chosen local day, including across DST; then it remains in Check-ins until an explicit decision. Rescheduling and cancellation survive reload, edits do not cancel a schedule, reassignment carries it to the new assignee, and Anyone/guest scope rules still apply.
+- Resurfacing derives from event history beyond the detail endpoint's last 20 events. Completion and drop prevent resurfacing; restore does not revive a consumed schedule. Scheduling does not change `due_at`, `calendar_uid`, or call the calendar, and the digest's aging count includes a scheduled item only once it is ready.
 - `POST /start` on an ordinary task or Look in Now sets `started_at` on `view=now`; on a backlog item it returns `invalid_transition`. Starting an ordinary task focuses it, while returning to it, reloading, polling, or revealing other Now items does not write another `started` event. Starting a Look also focuses it without adding a second Start control or resetting its timer except through explicit Restart.
 - Completing with `repeat: {after_days: 7}` creates a backlog item with the same title and assignee, `spawned_from` the original, `due_at` seven days out, and a `created{source:'repeat'}` event.
 - `/stats.counts.reviewed` increments on `POST /keep`.
@@ -574,11 +604,11 @@ is to keep the system in view, not to schedule the reader's day.
 The body is assembled from the segments that apply, in this order, joined by
 ". ":
 
-| segment        | wording                                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Now            | `Now: 3` / `Now: 3, 1 ready for a check-in after 5 days` / `Now: 1`                                               |
-| review         | `2 waiting for a decision` (aging mode only: stale Now + backlog untouched 7 days, per `/review/next?mode=aging`) |
-| done this week | `4 done this week` (completed in the last 7 days, by anyone, for the actor's items)                               |
+| segment        | wording                                                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Now            | `Now: 3` / `Now: 3, 1 ready for a check-in after 5 days` / `Now: 1`                                                                       |
+| review         | `2 waiting for a decision` (aging mode only: stale Now + ready scheduled items + backlog untouched 7 days, per `/review/next?mode=aging`) |
+| done this week | `4 done this week` (completed in the last 7 days, by anyone, for the actor's items)                                                       |
 
 A check-in count names the oldest one's days since activity. When Now is
 empty and nothing is waiting, there is no digest at all, whatever was done this week:

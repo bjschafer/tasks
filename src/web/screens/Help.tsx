@@ -113,6 +113,12 @@ export function Help() {
           <strong>split</strong> it, or <strong>drop</strong> it. Keeping it is recorded and the
           item will not come back for a week. Due and overdue dates stay visible while you decide.
         </p>
+        <p>
+          <strong>Bring back</strong> lets you choose a day for a backlog item to return to
+          Check-ins. Until then it stays searchable in the backlog without appearing in Review. This
+          follows the item if it is reassigned and does not change its due date or put it on the
+          household calendar.
+        </p>
       </section>
 
       <section>

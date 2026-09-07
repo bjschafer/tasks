@@ -68,6 +68,11 @@ export interface Item {
   promoted_at: string | null;
   completed_at: string | null;
   /**
+   * The active backlog resurfacing choice, derived from the complete event
+   * stream. Omitted on list responses that do not need it.
+   */
+  resurface?: ResurfaceSchedule | null;
+  /**
    * Derived from item_events, attached only on `view=now` and `/review/next`
    * (spec §7.2). `touched_at` is the latest event; `stale` is true when that
    * is more than `prefs.now_stale_days` days ago (R11); `started_at` is the
@@ -96,7 +101,18 @@ export type EventType =
   | "calendar_error"
   | "promote_rejected"
   | "reviewed"
-  | "started";
+  | "started"
+  | "resurface_scheduled"
+  | "resurface_canceled";
+
+export interface ResurfaceSchedule {
+  /** Calendar day chosen by the user, interpreted in `time_zone`. */
+  date: string;
+  /** IANA time zone used to turn the day into an instant. */
+  time_zone: string;
+  /** First instant of `date` in `time_zone`, as ISO 8601 UTC. */
+  resurface_at: string;
+}
 
 export interface ItemEvent {
   id: string;
@@ -147,6 +163,12 @@ export interface PromoteBody {
 }
 export interface DemoteBody {
   reason: DemoteReason;
+}
+export interface ScheduleResurfaceBody {
+  /** YYYY-MM-DD local calendar date. */
+  date: string;
+  /** IANA time zone, e.g. America/Chicago. */
+  time_zone: string;
 }
 /** A follow-up item created alongside a transition (complete, split). */
 export interface SpawnInput {

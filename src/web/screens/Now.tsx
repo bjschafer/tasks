@@ -17,6 +17,7 @@ export function Now() {
   const { route } = useRouter();
   const { data, loading, refetch } = usePolling(() => getItems({ view: "now" }), []);
   const { data: recentReview } = usePolling(() => reviewNext("me", "recent"), []);
+  const { data: agingReview } = usePolling(() => reviewNext("me", "aging"), []);
   const [demoteTarget, setDemoteTarget] = useState<Item | null>(null);
   const [completeTarget, setCompleteTarget] = useState<Item | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -216,10 +217,16 @@ export function Now() {
           </button>
         </div>
       </header>
-      <Link to="/review/recent" className="recent-review-entry">
-        <span>Sort recent captures</span>
-        {recentReview && <span className="cap-badge">{recentReview.remaining}</span>}
-      </Link>
+      <div className="review-entry-list">
+        <Link to="/review/recent" className="recent-review-entry">
+          <span>Sort recent captures</span>
+          {recentReview && <span className="cap-badge">{recentReview.remaining}</span>}
+        </Link>
+        <Link to="/review" className="recent-review-entry">
+          <span>Check in on ready items</span>
+          {agingReview && <span className="cap-badge">{agingReview.remaining}</span>}
+        </Link>
+      </div>
       {captureOpen && (
         <section className="now-capture" aria-label="Capture a thought">
           <CaptureForm key={me.email} />

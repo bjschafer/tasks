@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 import type { Item, Me, PromoteResponse } from "../src/shared/api";
 
 /**
- * Review screen (spec §10 item 3, §7.2). Three branches:
+ * Review screen (spec §10 item 3, §7.2). Its queue and pacing branches use
+ * real mutations with only the fixed-age review responses intercepted.
  *
  * - Backlog: fully real. 7-day backdating is not possible through the API
  *   (§7.2's "untouched" window is fixed, not a pref), so there is no way to
@@ -107,6 +108,7 @@ test("Now opens recent capture sorting and Keep for later advances it", async ({
   await page.goto("/");
   const entry = page.getByRole("link", { name: /Sort recent captures/ });
   await expect(entry).toBeVisible();
+  await expect(page.getByRole("link", { name: /Check in on ready items/ })).toBeVisible();
 
   let recentCalls = 0;
   await page.route("**/api/v1/review/next?**", (route) => {
@@ -140,6 +142,66 @@ test("Now opens recent capture sorting and Keep for later advances it", async ({
   await page.getByRole("button", { name: "Keep for later" }).click();
   await keepRequest;
   await expect(page.getByText("No recent captures need sorting.", { exact: false })).toBeVisible();
+});
+
+test("a backlog item can be brought back later without changing its deadline", async ({
+  page,
+  request,
+}) => {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const dateAfter = (days: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  };
+  const dueDate = dateAfter(1);
+  const bringBackDate = dateAfter(7);
+  const title = `Bring back ${Date.now()}`;
+  const created = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title, due_at: dueDate, source: "web" },
+  });
+
+  let recentCalls = 0;
+  await page.route("**/api/v1/review/next?**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get("mode") !== "recent") return route.continue();
+    recentCalls += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        mode: "recent",
+        item: recentCalls === 1 ? created : null,
+        remaining: recentCalls === 1 ? 1 : 0,
+      }),
+    });
+  });
+
+  await page.goto("/review/recent");
+  await page.getByRole("button", { name: "Bring back…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Date").fill(bringBackDate);
+  await expect(dialog.getByText("before it comes back", { exact: false })).toBeVisible();
+
+  const scheduleRequest = page.waitForRequest(
+    (req) => req.url().endsWith(`/items/${created.id}/resurface`) && req.method() === "POST",
+  );
+  await dialog.getByRole("button", { name: "Bring back", exact: true }).click();
+  await scheduleRequest;
+  await expect(page.getByText("No recent captures need sorting.", { exact: false })).toBeVisible();
+
+  await page.goto(`/items/${created.id}`);
+  await expect(page.getByText("Comes back", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Date").first()).toHaveValue(dueDate);
+  await page.getByRole("button", { name: "Reschedule", exact: true }).click();
+  const cancelRequest = page.waitForRequest(
+    (req) => req.url().endsWith(`/items/${created.id}/resurface`) && req.method() === "DELETE",
+  );
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel schedule" }).click();
+  await cancelRequest;
+  await expect(page.getByText("Comes back", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Date").first()).toHaveValue(dueDate);
 });
 
 test("review pauses after three decisions and can continue with another batch", async ({

@@ -16,6 +16,7 @@ import {
 import { listNotifications, markNotificationsSeen } from "./notifications";
 import { getPushKey, subscribe, unsubscribe } from "./push";
 import { reviewNext } from "./review";
+import { cancelResurface, scheduleResurface } from "./resurfacing";
 import { getStats } from "./stats";
 import {
   claim,
@@ -58,6 +59,8 @@ api.post("/items/:id/promote", promote);
 api.post("/items/:id/demote", demote);
 api.post("/items/:id/keep", keep);
 api.post("/items/:id/start", start);
+api.post("/items/:id/resurface", scheduleResurface);
+api.delete("/items/:id/resurface", cancelResurface);
 api.post("/items/:id/complete", complete);
 api.post("/items/:id/drop", drop);
 api.post("/items/:id/restore", restore);

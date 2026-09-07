@@ -2,18 +2,24 @@ import { ANYONE, type ReviewMode } from "../shared/api";
 import { type AppContext, type ItemRow, type UserRow, mapItem } from "./db";
 import { badRequest } from "./errors";
 import { attachNowMeta, staleDaysFor } from "./now-meta";
+import { activeResurfaceForItem, activeResurfacesForBacklog } from "./resurfacing";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const REVIEW_MODES: readonly ReviewMode[] = ["aging", "recent"];
 
 /** Backlog items for `assignee`, untouched for 7 days, oldest created first.
  * Shared by both review/next branches (spec §7.2). */
-async function untouchedBacklog(env: Env, user: UserRow, assignee: string): Promise<ItemRow[]> {
+async function untouchedBacklog(
+  env: Env,
+  user: UserRow,
+  assignee: string,
+  now: number,
+): Promise<ItemRow[]> {
   const conditions = ["state = 'backlog'", "assignee = ?"];
   const params: unknown[] = [assignee];
   if (user.role === "guest") conditions.push("scope = 'all'");
 
-  const cutoff = new Date(Date.now() - SEVEN_DAYS_MS).toISOString();
+  const cutoff = new Date(now - SEVEN_DAYS_MS).toISOString();
   conditions.push(
     "NOT EXISTS (SELECT 1 FROM item_events e WHERE e.item_id = items.id AND e.at >= ?)",
   );
@@ -27,10 +33,48 @@ async function untouchedBacklog(env: Env, user: UserRow, assignee: string): Prom
   return results;
 }
 
+async function backlogItems(env: Env, user: UserRow, assignee: string): Promise<ItemRow[]> {
+  const conditions = ["state = 'backlog'", "assignee = ?"];
+  const params: unknown[] = [assignee];
+  if (user.role === "guest") conditions.push("scope = 'all'");
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM items WHERE ${conditions.join(" AND ")} ORDER BY created_at ASC`,
+  )
+    .bind(...params)
+    .all<ItemRow>();
+  return results;
+}
+
+/** Due schedules first, then ordinarily untouched backlog items. Any active
+ * future schedule suppresses ordinary aging until its chosen local day. */
+async function backlogReviewQueue(
+  env: Env,
+  user: UserRow,
+  assignee: string,
+  now: number,
+): Promise<ItemRow[]> {
+  const [all, untouched, schedules] = await Promise.all([
+    backlogItems(env, user, assignee),
+    untouchedBacklog(env, user, assignee, now),
+    activeResurfacesForBacklog(env, user, assignee),
+  ]);
+  const due = all
+    .filter((row) => {
+      const schedule = schedules.get(row.id);
+      return schedule ? Date.parse(schedule.resurface_at) <= now : false;
+    })
+    .sort((a, b) => {
+      const aAt = schedules.get(a.id)?.resurface_at ?? "";
+      const bAt = schedules.get(b.id)?.resurface_at ?? "";
+      return aAt.localeCompare(bAt) || a.created_at.localeCompare(b.created_at);
+    });
+  return [...due, ...untouched.filter((row) => !schedules.has(row.id))];
+}
+
 /** Stale Now items owned by `user` (R11), oldest promoted first. */
-async function staleNow(env: Env, user: UserRow): Promise<ItemRow[]> {
+async function staleNow(env: Env, user: UserRow, now: number): Promise<ItemRow[]> {
   const staleDays = staleDaysFor(user);
-  const cutoff = new Date(Date.now() - staleDays * 24 * 60 * 60 * 1000).toISOString();
+  const cutoff = new Date(now - staleDays * 24 * 60 * 60 * 1000).toISOString();
   const conditions = ["state = 'now'", "assignee = ?"];
   const params: unknown[] = [user.email];
   if (user.role === "guest") conditions.push("scope = 'all'");
@@ -53,10 +97,14 @@ async function staleNow(env: Env, user: UserRow): Promise<ItemRow[]> {
  * created). Shared with the daily digest's review count (spec §15.1), so the
  * two never drift.
  */
-export async function reviewQueueForMe(env: Env, user: UserRow): Promise<ItemRow[]> {
+export async function reviewQueueForMe(
+  env: Env,
+  user: UserRow,
+  now: number = Date.now(),
+): Promise<ItemRow[]> {
   const [stale, backlog] = await Promise.all([
-    staleNow(env, user),
-    untouchedBacklog(env, user, user.email),
+    staleNow(env, user, now),
+    backlogReviewQueue(env, user, user.email, now),
   ]);
   return [...stale, ...backlog];
 }
@@ -87,7 +135,7 @@ async function recentCaptures(env: Env, user: UserRow, assignee: string): Promis
     `NOT EXISTS (
       SELECT 1 FROM item_events decision
       WHERE decision.item_id = items.id
-        AND decision.type IN ('reviewed', 'promoted', 'split')
+        AND decision.type IN ('reviewed', 'promoted', 'split', 'resurface_scheduled')
         AND decision.rowid > COALESCE(
           (SELECT MAX(boundary.rowid) FROM item_events boundary
            WHERE boundary.item_id = items.id AND boundary.type = 'reassigned'),
@@ -106,7 +154,8 @@ async function recentCaptures(env: Env, user: UserRow, assignee: string): Promis
   )
     .bind(...params)
     .all<ItemRow>();
-  return results;
+  const schedules = await activeResurfacesForBacklog(env, user, assignee);
+  return results.filter((row) => !schedules.has(row.id));
 }
 
 export async function reviewNext(c: AppContext): Promise<Response> {
@@ -118,6 +167,7 @@ export async function reviewNext(c: AppContext): Promise<Response> {
     throw badRequest("invalid review mode");
   }
   const mode = modeParam as ReviewMode;
+  const now = Date.now();
 
   let rows: ItemRow[];
   if (mode === "recent") {
@@ -126,8 +176,8 @@ export async function reviewNext(c: AppContext): Promise<Response> {
     // Now always has an owner (R2), so the "anyone" aging queue is backlog only.
     rows =
       assigneeParam === "anyone"
-        ? await untouchedBacklog(env, user, ANYONE)
-        : await reviewQueueForMe(env, user);
+        ? await backlogReviewQueue(env, user, ANYONE, now)
+        : await reviewQueueForMe(env, user, now);
   }
 
   const [first] = rows;
@@ -136,6 +186,7 @@ export async function reviewNext(c: AppContext): Promise<Response> {
   }
 
   const item = mapItem(first);
+  item.resurface = await activeResurfaceForItem(env, item.id);
   await attachNowMeta(env, [item], staleDaysFor(user));
   return c.json({ mode, item, remaining: rows.length });
 }

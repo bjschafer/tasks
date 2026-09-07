@@ -46,7 +46,7 @@ export async function buildDigest(
     }
   }
 
-  const reviewRows = await reviewQueueForMe(env, user);
+  const reviewRows = await reviewQueueForMe(env, user, now);
   const reviewSegment =
     reviewRows.length > 0 ? `${reviewRows.length} waiting for a decision` : null;
 

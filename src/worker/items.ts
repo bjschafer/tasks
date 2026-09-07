@@ -25,6 +25,7 @@ import { newId } from "./ids";
 import { notifyTargets } from "./notifications";
 import { attachNowMeta, staleDaysFor } from "./now-meta";
 import { sendPushTo } from "./push";
+import { attachActiveResurface } from "./resurfacing";
 
 const SCOPES: readonly Scope[] = ["household", "all"];
 /** The item fields a VEVENT carries (spec §8), so an edit to one of them has
@@ -331,7 +332,9 @@ export async function getItem(c: AppContext): Promise<Response> {
       payload: string;
     }>();
 
-  return c.json({ ...mapItem(row), events: results.map(mapEvent) });
+  const item = mapItem(row);
+  await attachActiveResurface(env, item);
+  return c.json({ ...item, events: results.map(mapEvent) });
 }
 
 export async function patchItem(c: AppContext): Promise<Response> {

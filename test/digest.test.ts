@@ -71,6 +71,27 @@ describe("buildDigest wording (spec §15.1)", () => {
     expect(await buildDigest(env, user)).toBe("1 waiting for a decision");
   });
 
+  it("counts a scheduled item only once its bring-back instant arrives", async () => {
+    const user = await ensureUser(BRAXTON);
+    const create = await api("POST", "/items", { title: "later" }, await as(BRAXTON));
+    const item = (await create.json()) as Item;
+    await api(
+      "POST",
+      `/items/${item.id}/resurface`,
+      { date: "2099-06-12", time_zone: "America/Chicago" },
+      await as(BRAXTON),
+    );
+    expect(await buildDigest(env, user)).toBeNull();
+
+    await env.DB.prepare(
+      `UPDATE item_events SET payload = json_set(payload, '$.resurface_at', ?)
+       WHERE item_id = ? AND type = 'resurface_scheduled'`,
+    )
+      .bind("2000-01-01T06:00:00.000Z", item.id)
+      .run();
+    expect(await buildDigest(env, user)).toBe("1 waiting for a decision");
+  });
+
   it("appends done this week after Now", async () => {
     const user = await ensureUser(BRAXTON);
     const nowCreate = await api(
