@@ -4,12 +4,12 @@ Both clients call `POST https://tasks.cmdcentral.net/api/v1/items` (spec §9). C
 
 ## Service token
 
-The Access application has a non-identity policy for the service token `Tasks capture clients` (terraform: `cloudflare_zero_trust_access_service_token.tasks_capture`). Read the credentials with:
+The Access application has a non-identity policy for the service token `Tasks capture clients` (terraform: `cloudflare_zero_trust_access_service_token.tasks_capture`). tf-cloudflare publishes the credentials to OpenBao; read them with:
 
 ```sh
-cd ~/development/infrastructure/tf-cloudflare
-tofu output -raw tasks_capture_client_id
-tofu output -raw tasks_capture_client_secret
+export BAO_ADDR=https://openbao.cmdcentral.xyz
+bao login -method=oidc
+bao kv get -mount=kv cloudflare/access-service-tokens/tasks-capture
 ```
 
 Service-token requests may only call `POST /items` and must name the actor. The Worker rejects any other route with 403.

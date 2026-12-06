@@ -2,9 +2,10 @@
 
     python3 scripts/shortcut.py "Add Task.unsigned.shortcut"
 
-Reads the capture service token from the terraform repo at run time, so the
-credentials live only in the generated file. Never commit the output. Sign it
-with `shortcuts sign -m anyone` before importing; see docs/capture.md.
+Reads the capture service token from OpenBao at run time (needs a
+`bao login -method=oidc`), so the credentials live only in the generated file.
+Never commit the output. Sign it with `shortcuts sign -m anyone` before
+importing; see docs/capture.md.
 """
 
 import os
@@ -13,18 +14,21 @@ import subprocess
 import sys
 import uuid
 
-TF = os.path.expanduser("~/development/infrastructure/tf-cloudflare")
+KV_PATH = "cloudflare/access-service-tokens/tasks-capture"
 
 
-def tofu(name: str) -> str:
+def bao(field: str) -> str:
     # Placeholder override so the plist format can be checked without secrets.
     if os.environ.get("SHORTCUT_PLACEHOLDER"):
-        return f"placeholder-{name}"
-    return subprocess.check_output(["tofu", "output", "-raw", name], cwd=TF, text=True).strip()
+        return f"placeholder-{field}"
+    env = {"BAO_ADDR": "https://openbao.cmdcentral.xyz", **os.environ}
+    return subprocess.check_output(
+        ["bao", "kv", "get", "-mount=kv", f"-field={field}", KV_PATH], env=env, text=True
+    ).strip()
 
 
-CLIENT_ID = tofu("tasks_capture_client_id")
-CLIENT_SECRET = tofu("tasks_capture_client_secret")
+CLIENT_ID = bao("client_id")
+CLIENT_SECRET = bao("client_secret")
 ACTOR = "braxton@cmdcentral.xyz"
 URL = "https://tasks.cmdcentral.net/api/v1/items"
 OBJ = "￼"  # object replacement char: where a magic variable sits in text
