@@ -6,7 +6,7 @@ One Cloudflare Worker serves both the Hono API (`src/worker`, mounted at `/api/v
 
 ## Commands
 
-Toolchain is **bun**. Tests run on **vitest** inside the Workers runtime (`@cloudflare/vitest-pool-workers`) so they hit a real local D1.
+Toolchain is **bun**. Tests run on **vitest** inside the Workers runtime (`@cloudflare/vitest-plugin`) so they hit a real local D1.
 
 ```bash
 bun install

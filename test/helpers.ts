@@ -3,7 +3,7 @@ import { SignJWT, exportJWK, generateKeyPair } from "jose";
 
 /**
  * `cloudflare:test`'s `fetchMock` export (undici MockAgent) is not present
- * in this installed vitest-pool-workers version, so outbound fetches are
+ * in this installed vitest-plugin version, so outbound fetches are
  * mocked by patching `globalThis.fetch` instead. The worker under test runs
  * in the same isolate as the test file (see the SELF doc comment in
  * cloudflare-test.d.ts), so this patch is visible to it too.
