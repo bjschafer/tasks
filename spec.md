@@ -398,7 +398,9 @@ sends the situation and each backlog item's title, note excerpt, size and Look
 status to Workers AI. Ask whether the activity as written fits, not whether
 it matters. Draw randomly from the matches, not by confidence. Never save
 the situation, tag items or record activity. Change checks a new situation;
-Clear restores the whole pool. Shuffling and polling never call AI.
+Clear restores the whole pool. Shuffling and polling never call AI. The Worker
+adds a fixed description of places at home, so the garage woodshop and the
+printlab are not interchangeable.
 
 Bring back: a backlog item's Review actions and detail page can schedule,
 reschedule, or cancel one local calendar day. The item stays in Backlog and
