@@ -92,6 +92,25 @@ export function Help() {
       </section>
 
       <section>
+        <h2>Dates on Now</h2>
+        <p>
+          Now checks for overdue items and anything due in the next 24 hours, including items in
+          Backlog. It checks only open items assigned to you. Look in Backlog for shared items
+          assigned to someone else or to Anyone.
+        </p>
+        <p>
+          <strong>You asked to see this again</strong> means a Bring back day has arrived. It isn’t
+          a deadline. If the item is also due, it appears only under due dates. Scheduling it for
+          later or checking in on it never hides a deadline.
+        </p>
+        <p>
+          The 24-hour window uses midnight UTC for dates without a time. If the check fails, tap{" "}
+          <strong>Retry</strong>. Tasks can write to the calendar but can’t read it, so keep
+          deadline reminders on your calendar.
+        </p>
+      </section>
+
+      <section>
         <h2>Doing one thing</h2>
         <p>
           Choose <strong>Work on this</strong> or start a Look to pin it under{" "}
@@ -116,8 +135,8 @@ export function Help() {
         <p>
           <strong>Bring back</strong> lets you choose a day for a backlog item to return to Review's
           Check-ins mode. Until then it stays searchable in the backlog without appearing in Review.
-          This follows the item if it is reassigned and does not change its due date or put it on
-          the household calendar.
+          Once that day arrives, it also appears on the assignee’s Now screen. This follows the item
+          if it is reassigned and does not change its due date or calendar settings.
         </p>
       </section>
 

@@ -1,7 +1,7 @@
 import type { DependencyList } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ApiError, Item, Size } from "../shared/api";
-import { ApiRequestError, claimItem, patchItem, promoteItem } from "./api";
+import type { ApiError, AttentionResponse, Item, Size } from "../shared/api";
+import { ApiRequestError, claimItem, getAttention, patchItem, promoteItem } from "./api";
 
 interface PollingResult<T> {
   data: T | null;
@@ -9,6 +9,28 @@ interface PollingResult<T> {
   loading: boolean;
   error: unknown;
   refetch: () => void;
+}
+
+const POLL_INTERVAL = 30_000;
+
+function pollWhileMounted(run: () => void) {
+  let lastRun = 0;
+  const poll = () => {
+    lastRun = Date.now();
+    run();
+  };
+  const onWake = () => {
+    if (document.visibilityState === "visible" && Date.now() - lastRun >= 3_000) poll();
+  };
+  poll();
+  const interval = setInterval(poll, POLL_INTERVAL);
+  window.addEventListener("visibilitychange", onWake);
+  window.addEventListener("focus", onWake);
+  return () => {
+    clearInterval(interval);
+    window.removeEventListener("visibilitychange", onWake);
+    window.removeEventListener("focus", onWake);
+  };
 }
 
 /**
@@ -27,12 +49,10 @@ export function usePolling<T>(fetcher: () => Promise<T>, deps: DependencyList): 
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
   const inFlight = useRef(false);
-  const lastRun = useRef(0);
 
   const run = useCallback(() => {
     if (inFlight.current) return;
     inFlight.current = true;
-    lastRun.current = Date.now();
     fetcherRef
       .current()
       .then((result) => {
@@ -52,24 +72,54 @@ export function usePolling<T>(fetcher: () => Promise<T>, deps: DependencyList): 
   useEffect(() => {
     setData(null);
     setLoading(true);
-    run();
-    const interval = setInterval(run, 30_000);
-    const onWake = () => {
-      if (document.visibilityState !== "visible") return;
-      if (Date.now() - lastRun.current < 3_000) return;
-      run();
-    };
-    window.addEventListener("visibilitychange", onWake);
-    window.addEventListener("focus", onWake);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener("visibilitychange", onWake);
-      window.removeEventListener("focus", onWake);
-    };
+    return pollWhileMounted(run);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, ...deps]);
 
   return { data, loading, error, refetch: run };
+}
+
+// Unlike a list, an old empty result is unsafe to display during a refresh.
+export function useAttention() {
+  const [dates, setDates] = useState<AttentionResponse | "checking" | "failed">("checking");
+  const pending = useRef<AbortController | null>(null);
+  const refresh = useCallback(() => {
+    pending.current?.abort();
+    if (!navigator.onLine) {
+      setDates("failed");
+      return;
+    }
+    const controller = new AbortController();
+    pending.current = controller;
+    setDates((previous) =>
+      typeof previous === "object" && previous.due.length ? previous : "checking",
+    );
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
+    getAttention(signal).then(
+      (result) => {
+        if (controller.signal.aborted) return;
+        const age = Date.now() - Date.parse(result.as_of);
+        setDates(age < POLL_INTERVAL ? result : "failed");
+      },
+      () => {
+        if (!controller.signal.aborted) setDates("failed");
+      },
+    );
+  }, []);
+
+  useEffect(() => {
+    const stop = pollWhileMounted(refresh);
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
+    return () => {
+      stop();
+      pending.current?.abort();
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
+    };
+  }, [refresh]);
+
+  return { dates, refresh };
 }
 
 /**

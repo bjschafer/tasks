@@ -3,19 +3,21 @@ import type { DemoteReason, Item, RepeatInput, SpawnInput } from "../../shared/a
 import { FOCUS_ITEM_PREF } from "../../shared/api";
 import { useApp } from "../App";
 import { completeItem, demoteItem, getItems, startItem } from "../api";
+import { Attention } from "../components/Attention";
 import { CaptureForm } from "../components/CaptureForm";
 import { CompleteDialog } from "../components/CompleteDialog";
 import { ItemCard } from "../components/ItemCard";
 import { LookTimer } from "../components/LookTimer";
 import { NowSettingsDialog } from "../components/NowSettingsDialog";
 import { ReasonPicker } from "../components/ReasonPicker";
-import { usePolling } from "../hooks";
+import { useAttention, usePolling } from "../hooks";
 import { useRouter } from "../router";
 
 export function Now() {
   const { me, refreshMe, reportError, setPref } = useApp();
   const { route } = useRouter();
   const { data, loading, error, refetch } = usePolling(() => getItems({ view: "now" }), []);
+  const { dates, refresh: refreshDates } = useAttention();
   const [demoteTarget, setDemoteTarget] = useState<Item | null>(null);
   const [completeTarget, setCompleteTarget] = useState<Item | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -113,6 +115,7 @@ export function Now() {
     try {
       await completeItem(target.id, { found, spawn: spawns.length ? spawns : undefined, repeat });
       refetch();
+      refreshDates();
       refreshMe();
     } catch (err) {
       reportError(err);
@@ -215,9 +218,20 @@ export function Now() {
       </header>
       {captureOpen && (
         <section className="now-capture" aria-label="Capture a thought">
-          <CaptureForm key={me.email} />
+          <CaptureForm
+            key={me.email}
+            onSaved={(item) => {
+              if (item?.due_at && item.assignee === me.email) refreshDates();
+            }}
+          />
         </section>
       )}
+      <Attention
+        key={focused?.id}
+        dates={dates}
+        compact={focused !== null}
+        onRetry={refreshDates}
+      />
       {loading && items.length === 0 && <p className="empty-state">Loading…</p>}
       {!loading &&
         items.length === 0 &&

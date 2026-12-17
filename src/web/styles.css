@@ -1437,6 +1437,71 @@ dialog.picker-dialog::backdrop {
   color: var(--text-dim);
 }
 
+.attention {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  font-size: 0.9em;
+}
+
+.attention-heading,
+.attention li a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--tap-min);
+}
+
+.attention h2 {
+  font-size: 1em;
+  font-weight: 600;
+  margin: 0;
+}
+
+.attention p {
+  margin: 0;
+  color: var(--text-dim);
+}
+
+.attention button.secondary {
+  padding: 0 4px;
+  flex-shrink: 0;
+  border: none;
+  color: var(--accent);
+  background: transparent;
+}
+
+.attention ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attention a {
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.attention li a:hover {
+  text-decoration: underline;
+}
+
+.attention time {
+  max-width: 50%;
+  text-align: right;
+  color: var(--text-dim);
+  font-size: 0.95em;
+}
+
+.attention time.overdue {
+  color: var(--danger);
+}
+
+.attention .attention-returns,
+.attention .attention-scope {
+  margin-top: 8px;
+}
+
 /* Now: focus and Look timer */
 .badge-focus {
   background: var(--accent);

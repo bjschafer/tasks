@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { Item, Me } from "../src/shared/api";
+import type { AttentionResponse, Item, Me } from "../src/shared/api";
 
 test.use({ serviceWorkers: "block" });
 
@@ -242,4 +242,120 @@ test("a failed load cannot look like an empty Now", async ({ page }) => {
   await expect(page.getByText("Nothing picked.")).toHaveCount(0);
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByText("Nothing picked.")).toBeVisible();
+});
+
+const attention = "**/api/v1/attention";
+const noDue = "No personal Tasks due in the next 24 hours or overdue.";
+
+function dates(overrides: Partial<AttentionResponse> = {}): AttentionResponse {
+  return { as_of: new Date().toISOString(), due: [], returning: [], ...overrides };
+}
+
+test("personal dates preview two per group and expand without deciding anything", async ({
+  page,
+}) => {
+  const due = [1, 2, 3].map((n) => ({
+    id: `due-${n}`,
+    title: `Deadline ${n}`,
+    due_at: ago((4 - n) * DAY),
+  }));
+  const returning = [1, 2, 3].map((n) => ({
+    id: `return-${n}`,
+    title: `Return ${n}`,
+    resurface_at: ago((4 - n) * DAY),
+  }));
+  await page.route(attention, (route) => route.fulfill({ json: dates({ due, returning }) }));
+  const requests = await visit(page, []);
+  const panel = page.getByRole("region", { name: "Personal dates" });
+  await expect(panel.getByText("Due in the next 24 hours or overdue")).toBeVisible();
+  await expect(panel.getByText("You asked to see this again.")).toBeVisible();
+  await expect(panel.getByRole("listitem")).toHaveCount(4);
+  await expect(panel.getByRole("link", { name: /Deadline 1/ })).toContainText("overdue");
+  await expect(panel.getByRole("link", { name: "Return 2", exact: true })).toHaveAttribute(
+    "href",
+    "/items/return-2",
+  );
+  await expect(panel.getByText(/Deadline 3|Return 3/)).toHaveCount(0);
+  await panel.getByRole("button", { name: "Show all" }).click();
+  await expect(panel.getByRole("listitem")).toHaveCount(6);
+  await expect(panel).toContainText("assigned to you in Now and Backlog");
+  await expect(panel).toContainText("Anyone");
+  await expect(panel).toContainText("doesn’t check your calendar");
+  await panel.getByRole("button", { name: "Show less" }).click();
+  await expect(panel.getByRole("listitem")).toHaveCount(4);
+  expect(requests).toEqual([]);
+});
+
+test("Focus keeps dates compact and still exposes requested returns when nothing is due", async ({
+  page,
+}) => {
+  const work = pick("Current work", { started_at: ago(60_000), stale: false });
+  await page.route(attention, (route) =>
+    route.fulfill({
+      json: dates({
+        returning: [{ id: "back", title: "Choose a sample", resurface_at: ago(DAY) }],
+      }),
+    }),
+  );
+  const requests = await visit(page, [work], work);
+  await expect(page.getByRole("heading", { name: "Doing" })).toBeVisible();
+  await expect(page.getByText(noDue)).toBeVisible();
+  await expect(page.getByText(/You asked to see this again/)).toBeVisible();
+  const link = page.getByRole("link", { name: "Choose a sample", exact: true });
+  await expect(link).toHaveCount(0);
+  await page.getByRole("button", { name: "Show dates" }).click();
+  await expect(link).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+test("loading, failure and stale responses never promise an empty window", async ({ page }) => {
+  let calls = 0;
+  await page.route(attention, async (route) => {
+    calls++;
+    if (calls === 1) {
+      await expect(page.getByText("Checking dates…")).toBeVisible();
+      await expect(page.getByText(noDue)).toHaveCount(0);
+      return route.fulfill({ status: 503 });
+    }
+    return route.fulfill({ json: calls === 2 ? dates({ as_of: ago(DAY) }) : dates() });
+  });
+  await visit(page, []);
+  const failed = page.getByText(/Couldn’t check dates/);
+  await expect(failed).toBeVisible();
+  const retry = failed.getByRole("button", { name: "Retry" });
+  await retry.click();
+  await expect.poll(() => calls).toBe(2);
+  await expect(failed).toBeVisible();
+  await expect(page.getByText(noDue)).toHaveCount(0);
+  await retry.click();
+  await expect(page.getByText(noDue)).toBeVisible();
+});
+
+test("a failed refresh or going offline withdraws a previous all-clear", async ({
+  page,
+  context,
+}) => {
+  await page.clock.install();
+  let elapsed = 0;
+  let fail = false;
+  await page.route(attention, (route) =>
+    fail
+      ? route.abort()
+      : route.fulfill({ json: dates({ as_of: new Date(Date.now() + elapsed).toISOString() }) }),
+  );
+  await visit(page, []);
+  await expect(page.getByText(noDue)).toBeVisible();
+  fail = true;
+  elapsed = 30_000;
+  await page.clock.fastForward(elapsed);
+  await expect(page.getByText(/Couldn’t check dates/)).toBeVisible();
+  await expect(page.getByText(noDue)).toHaveCount(0);
+  fail = false;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText(noDue)).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByText(/Couldn’t check dates/)).toBeVisible();
+  await expect(page.getByText(noDue)).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(page.getByText(noDue)).toBeVisible();
 });

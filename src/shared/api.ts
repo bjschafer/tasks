@@ -245,6 +245,13 @@ export interface SplitResponse {
 export interface EventsResponse {
   events: ItemEvent[];
 }
+
+export interface AttentionResponse {
+  as_of: string;
+  due: { id: string; title: string; due_at: string }[];
+  returning: { id: string; title: string; resurface_at: string }[];
+}
+
 export type ReviewMode = "aging" | "recent";
 /**
  * The next item that needs a decision in the requested queue. `mode` makes

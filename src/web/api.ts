@@ -6,6 +6,7 @@
  */
 import type {
   ApiError,
+  AttentionResponse,
   CompleteBody,
   CompleteResponse,
   CreateItemBody,
@@ -217,6 +218,10 @@ export function draftItems(body: DraftItemsBody): Promise<DraftItemsResponse> {
     method: "POST",
     body: JSON.stringify(body),
   });
+}
+
+export function getAttention(signal: AbortSignal): Promise<AttentionResponse> {
+  return request<AttentionResponse>("/attention", { cache: "no-store", signal });
 }
 
 export function reviewNext(

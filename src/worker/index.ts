@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import { draftItems } from "./ai";
+import { getAttention } from "./attention";
 import { authMiddleware } from "./auth";
 import type { AuthVars } from "./db";
 import { getDigest, runDigest } from "./digest";
-import { listEvents } from "./events";
 import { ApiError } from "./errors";
+import { listEvents } from "./events";
 import {
   addToCalendar,
   createItem,
@@ -15,8 +16,8 @@ import {
 } from "./items";
 import { listNotifications, markNotificationsSeen } from "./notifications";
 import { getPushKey, subscribe, unsubscribe } from "./push";
-import { reviewNext } from "./review";
 import { cancelResurface, scheduleResurface } from "./resurfacing";
+import { reviewNext } from "./review";
 import { getStats } from "./stats";
 import {
   claim,
@@ -71,6 +72,7 @@ api.delete("/items/:id/calendar", removeFromCalendar);
 api.get("/review/next", reviewNext);
 api.get("/digest", getDigest);
 api.get("/events", listEvents);
+api.get("/attention", getAttention);
 api.get("/stats", getStats);
 
 api.get("/notifications", listNotifications);

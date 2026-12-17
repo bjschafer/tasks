@@ -7,7 +7,7 @@ Shared household task backend with a strict process model, hosted on Cloudflare 
 **Goals**
 
 - A shared list of household items that Braxton, Jackie, and (for a subset) a housemate can see and act on.
-- A small, capped "Now" view per person for deliberate commitments. It can be empty, and opening or leaving it creates no work or review events. Review and Patterns stay available on request rather than prompting from the home screen.
+- A small, capped "Now" view per person for deliberate commitments, with a dates summary above them for overdue and next-24-hour due items and arrived requested returns. It can be empty, and opening or leaving it creates no work or review events. Age alone never selects an item for the summary. Review and Patterns stay available on request rather than prompting from the home screen.
 - Unsized work is never allowed into Now except as a fixed-size "look."
 - Due dates stay visible on tasks. Adding an item to the shared Fastmail calendar is a separate choice.
 - Every state change is logged so the process can be tuned from data later.
@@ -21,6 +21,7 @@ Shared household task backend with a strict process model, hosted on Cloudflare 
 - Realtime sync (polling is fine).
 - Mobile-native apps. Frontends are PWAs.
 - Review prompts or counts on the home screen.
+- Inferred deadlines or urgency from elapsed age, review queues or streaks.
 
 ## 2. Architecture
 
@@ -236,6 +237,30 @@ GET   /items?view=now|backlog|looks|done&assignee=me|<email>|anyone&since=<ts>
 GET   /items/:id
       → item + last 20 events
 
+GET   /attention
+      → {as_of, due, returning}
+      Read-only personal dates summary for the actor (spec §10): no events,
+      no calendar calls, Cache-Control: no-store.
+      as_of is server time, ISO 8601 UTC. Both lists cover only the actor's
+      open items across Now and backlog (state IN ('now','backlog'),
+      assignee = actor, never 'anyone'). Completed, dropped, other people's
+      items, unclaimed Anyone items and age-only items never appear. Guest
+      requests still filter to scope='all', so household-scoped items hidden
+      from a guest do not appear for them. Shared and Anyone items remain
+      discoverable in Backlog.
+      due: [{id, title, due_at}], items with a due_at at or before
+      as_of + 24h (inclusive, overdue included), earliest parsed instant
+      first, then id ascending. Timestamps use Date.parse semantics:
+      YYYY-MM-DD is UTC midnight and ISO offsets are honored. An explicit due
+      date stays visible during an active future resurface deferral and is
+      never dismissed by a check-in, pin or review.
+      returning: [{id, title, resurface_at}], open backlog items whose active
+      resurface schedule has arrived (resurface_at <= as_of, inclusive),
+      using the latest schedule's stored UTC instant (spec §6), earliest
+      first, then id ascending. An item already in due is omitted from
+      returning, so due wins. Requested returns imply no deadline and are
+      consumed by existing resurfacing decisions.
+
 PATCH /items/:id
       {title?, note?, scope?, due_at?, size?}
       Rule R4, R9 apply.
@@ -375,6 +400,8 @@ Capture stays dumb on purpose: no sizing, no splitting, no AI at the point of ca
 One PWA served by the Worker. Per-user prefs from `/me` drive layout.
 
 1. **Now**: the actor's deliberate commitments, oldest promotion first. Keep **Capture** and **Settings** in the header. Settings controls `now_stale_days` and, for members, `now_cap`. Show capacity only when adding an item hits the cap, in the swap dialog. No review prompts, counts or review requests on Now.
+   - Above the commitments, show a personal dates summary from `GET /attention`, separate from check-ins. It has two groups: overdue and due in the next 24 hours (labeled with that literal window), and arrived requested returns under **You asked to see this again**; returns carry no deadline by implication. Show up to two items per group by default, with an accessible control to expand the rest; the expanded panel explains the scope: only the actor's open items across Now and backlog, excluding completed, dropped, other people's items and unclaimed Anyone items, with shared items still discoverable in Backlog and guest visibility rules applied. An item that is both due and returning appears only in the due group. Keep the summary compact during Focus.
+   - On a fresh successful response with no due items, show **No personal Tasks due in the next 24 hours or overdue.**; arrived returns, when any, still show separately. Loading, offline, failed or stale data is never an all-clear: on failure or when the endpoint is unavailable, show **Couldn’t check dates · Retry** with a working Retry. A due date cannot be dismissed by a check-in, pin or review. Calendar sync stays outbound only; real deadline reminders stay on the calendar. Check-ins via Review are unchanged.
    - With no focus, show **I chose to work on** above the list. An empty list says **Nothing picked.** without suggesting more work or implying the calendar is clear. A failed load is not an empty list.
    - Cards show ownership, size, due labels and Look timing, not elapsed age, stale badges or last activity. Item detail shows history and, for stale Now items, check-in status and last activity.
    - **Work on this** writes `started` the first time and pins the task in `prefs.focus_item`. **Return to this** only changes the pin. For Looks, **Start 15 minutes** writes `started`, starts the countdown and pins the item; only explicit Restart resets the clock. Rendering, polling and expanding the list write no start events.
@@ -395,10 +422,10 @@ marker; a date alone gets none.
 
 Bring back: a backlog item's Review actions and detail page can schedule,
 reschedule, or cancel one local calendar day. The item stays in Backlog and
-searchable throughout. It returns through Review's Check-ins mode, not as an
-exact-time notification, and adds no count to Now. A Now item must first use
-the normal Put aside transition. This control never writes `due_at` or
-`calendar_uid`.
+searchable throughout. It returns in Review's Check-ins mode and on its
+assignee's Now screen, not as an exact-time notification. A Now item must
+first use the normal Put aside transition. This control never writes `due_at`
+or `calendar_uid`.
 
 Complete-and-repeat: the complete dialog offers "do this again in" with a few presets (1 day, 3 days, a week, 2 weeks, a month) and a custom number of days; on confirm it sends `repeat`.
 
@@ -442,8 +469,12 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - Recent capture sorting excludes automatic spawn, split, and repeat output. Its 7-day window does not mark older backlog items processed; reassignment resets the decision boundary so the current recipient sees the handoff.
 - Recent and aging responses name their mode and count only that queue. The daily digest's review segment continues to use aging Review only.
 - Review stops after three successful decisions without fetching a fourth item, then can go directly to Now or begin another batch. Canceled or failed actions do not advance the batch; a shorter queue ends naturally; due and overdue labels remain visible.
-- Scheduling a backlog item removes it from recent and aging Review until the first instant of the chosen local day, including across DST; then it remains in Review's Check-ins mode until an explicit decision, with no count or poll on Now. Rescheduling and cancellation survive reload, edits do not cancel a schedule, reassignment carries it to the new assignee, and Anyone/guest scope rules still apply.
+- Scheduling a backlog item removes it from recent and aging Review until the first instant of the chosen local day, including across DST; then it remains in Check-ins until an explicit decision. Rescheduling and cancellation survive reload, edits do not cancel a schedule, reassignment carries it to the new assignee, and Anyone/guest scope rules still apply.
 - Resurfacing derives from event history beyond the detail endpoint's last 20 events. Completion and drop prevent resurfacing; restore does not revive a consumed schedule. Scheduling does not change `due_at`, `calendar_uid`, or call the calendar, and the digest's aging count includes a scheduled item only once it is ready.
+- `GET /attention` returns `{as_of, due, returning}` for the authenticated actor with `as_of` in ISO UTC and `Cache-Control: no-store`; reads write no items, events or calendar calls. `due` includes the actor's open Now and backlog items overdue or due at or before `as_of + 24h` (inclusive), earliest parsed instant first with an id tiebreak, using `Date.parse` semantics (including UTC midnight for `YYYY-MM-DD` and ISO offsets), including a date with no calendar event and while a future resurface deferral is active; a due date is never cleared by keep, check-in, pin or review.
+- `returning` includes open backlog items whose latest active resurface schedule has arrived (`resurface_at <= as_of`, inclusive), earliest first with an id tiebreak, follows time-zone changes, disappears when canceled or consumed by a decision, and omits any item already in `due` so due wins; returns carry no deadline.
+- Attention excludes completed, dropped, other people's items, unclaimed Anyone items, age-only items (41 untouched items after 30 days produce zero rows), and household-scoped items hidden from a guest (guests see only `scope='all'`); reassignment moves rows between people, claiming makes an Anyone item personal, and shared/Anyone items stay discoverable in Backlog.
+- Now renders the dates summary above commitments, compact during Focus, with up to two items per group and an expand control that explains the personal scope; arrived returns are separate under **You asked to see this again**. A fresh successful response with no due items shows **No personal Tasks due in the next 24 hours or overdue.**; failure or unavailability shows **Couldn’t check dates · Retry** with Retry, and loading, offline or stale data is never treated as an all-clear. Check-ins via Review are unchanged, calendar sync remains outbound only, and real deadline reminders stay on the calendar.
 - Now shows **I chose to work on** above its items when nothing is focused, **Nothing picked.** when Now is empty, and an accessible **Now settings** button without a capacity count; numeric capacity appears only in the swap dialog when Now is full. Capture stays in the Now header. Opening and leaving Now with empty, focused, or full lists writes no work or review events, and Now polls no review endpoints.
 - Now and Backlog cards omit elapsed age, stale badges and last activity while keeping due labels, Look timing, ownership and size. Done and item detail retain history. Check-in status and last activity remain visible in stale Now item detail and Check-ins; Patterns retains its age and duration metrics.
 - **Leave focus** clears `prefs.focus_item` without changing the item or writing an item event, while **Put aside** remains a separate demotion requiring a reason. Focused Now shows the Doing slot with other items collapsed; switching focus does not demote.
