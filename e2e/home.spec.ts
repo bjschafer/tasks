@@ -186,6 +186,7 @@ test("a full Now hides capacity at home and shows it in the swap dialog", async 
   await expectNoAgeOrStale(card);
   expect(requests).toEqual([]);
 
+  await card.getByRole("button", { name: `More actions for ${candidate.title}` }).click();
   await card.getByRole("button", { name: "Add to Now", exact: true }).click();
   const dialog = page.locator("dialog[open]");
   await expect(dialog.getByRole("heading", { name: "Now is full" })).toBeVisible();

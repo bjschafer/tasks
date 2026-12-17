@@ -50,7 +50,7 @@ async function clearNow(request: APIRequestContext) {
   );
 }
 
-test("promoting an unclaimed item claims it in one press", async ({ page, request }) => {
+test("adding an unclaimed item to Now also claims it", async ({ page, request }) => {
   await clearNow(request);
   const title = `Unclaimed ${Date.now()}`;
   await api<Item>(request, "/items", {
@@ -61,6 +61,7 @@ test("promoting an unclaimed item claims it in one press", async ({ page, reques
   await page.goto("/backlog");
   const card = page.locator(".item-card", { hasText: title });
   await expect(card).toBeVisible();
+  await card.getByRole("button", { name: `More actions for ${title}` }).click();
   await card.getByRole("button", { name: "Add to Now", exact: true }).click();
 
   // No size prompt and no swap prompt: it leaves the backlog on its own, and
@@ -133,6 +134,7 @@ test("a picker closes on a tap outside it", async ({ page, request }) => {
   await page.goto("/backlog");
   const card = page.locator(".item-card", { hasText: title });
   await expect(card).toBeVisible();
+  await card.getByRole("button", { name: `More actions for ${title}` }).click();
   await card.getByRole("button", { name: "Reassign", exact: true }).click();
   await expect(page.locator("dialog[open]")).toBeVisible();
 
@@ -223,24 +225,34 @@ test("a dropped item can be restored from its detail page", async ({ page, reque
   expect(restored).toMatchObject({ state: "backlog", note: "Do not lose this", size: "15m" });
 });
 
-test("a card's other actions live behind More", async ({ page, request }) => {
-  const title = `More menu ${Date.now()}`;
-  await api(request, "/items", { method: "POST", data: { title, size: "15m", source: "web" } });
+test("the row actions can claim an unclaimed task without adding it to Now", async ({
+  page,
+  request,
+}) => {
+  const title = `Claim ${Date.now()}`;
+  const item = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title, assignee: "anyone", source: "web" },
+  });
 
   await page.goto("/backlog");
   const card = page.locator(".item-card", { hasText: title });
-  await expect(card).toBeVisible();
-
-  // Drop is not one of the buttons you can hit by accident.
-  await expect(card.getByRole("button", { name: "Drop" })).toHaveCount(0);
-
-  await card.getByRole("button", { name: `More actions for ${title}` }).click();
-  const menu = card.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: "Drop" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Mark look" })).toBeVisible();
+  await expect(card.getByText("Anyone", { exact: true })).toBeVisible();
+  await expect(card.getByText("No size", { exact: true })).toHaveCount(0);
+  const more = card.getByRole("button", { name: `More actions for ${title}` });
+  await more.press("Enter");
+  const actions = card.getByRole("group", { name: "Item actions" });
+  await expect(actions.getByRole("button", { name: "Drop", exact: true })).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await more.click();
+  await actions.getByRole("button", { name: "Claim", exact: true }).click();
+  await expect(card.getByText("Anyone", { exact: true })).toHaveCount(0);
+  await expect(card.getByRole("link", { name: title })).toBeVisible();
+  const claimed = await api<Item>(request, `/items/${item.id}`);
+  expect(claimed).toMatchObject({ assignee: "braxton@cmdcentral.xyz", state: "backlog" });
 });
 
 test("the item page can move an item without going back to a list", async ({ page, request }) => {

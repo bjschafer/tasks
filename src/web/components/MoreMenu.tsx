@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 interface Action {
   label: string;
   onSelect: () => void;
-  /** Renders in the danger colour and sits last, under a rule. */
+  /** Renders in the danger colour. */
   danger?: boolean;
 }
 
@@ -14,30 +14,30 @@ interface Props {
   actions: Action[];
 }
 
-/**
- * The rest of a card's actions. It says "More" rather than showing a bare
- * glyph: this is where Drop lives, and a menu you have to guess at is worse
- * than the wall of buttons it replaces.
- *
- * Closes on Escape, on a click anywhere else, and after any choice.
- */
+/** Actions expand into the row so they cannot be clipped by a scrolling pane. */
 export function MoreMenu({ label, actions }: Props): ReactNode {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const menuId = useId();
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    panel.current?.scrollIntoView({ block: "nearest" });
+    const onClickAway = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus();
     };
-    document.addEventListener("mousedown", onDown);
+    document.addEventListener("click", onClickAway);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("click", onClickAway);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
@@ -45,6 +45,7 @@ export function MoreMenu({ label, actions }: Props): ReactNode {
   return (
     <div className="more-menu" ref={wrapRef}>
       <button
+        ref={trigger}
         type="button"
         className="secondary more-menu-trigger"
         aria-expanded={open}
@@ -52,38 +53,28 @@ export function MoreMenu({ label, actions }: Props): ReactNode {
         aria-label={`More actions for ${label}`}
         onClick={() => setOpen((v) => !v)}
       >
-        More
-        {/* Drawn rather than typed: the ▾ glyph renders far smaller than the
-            label at any size, and this one matches the text stroke and turns
-            over when the menu is open. */}
-        <svg
-          className="more-menu-caret"
-          viewBox="0 0 12 12"
-          width="12"
-          height="12"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            d="M3 4.75 6 7.75 9 4.75"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <circle cx="4" cy="10" r="1.5" />
+          <circle cx="10" cy="10" r="1.5" />
+          <circle cx="16" cy="10" r="1.5" />
         </svg>
       </button>
       {open && (
-        <div className="more-menu-list" id={menuId} role="menu">
+        <div
+          className="more-menu-list"
+          id={menuId}
+          role="group"
+          aria-label="Item actions"
+          ref={panel}
+        >
           {actions.map((action) => (
             <button
               key={action.label}
               type="button"
-              role="menuitem"
               className={action.danger ? "more-menu-item danger" : "more-menu-item"}
               onClick={() => {
                 setOpen(false);
+                trigger.current?.focus({ preventScroll: true });
                 action.onSelect();
               }}
             >

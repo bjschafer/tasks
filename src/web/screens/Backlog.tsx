@@ -235,51 +235,30 @@ export function Backlog() {
           {allItems.length === 0 ? "The backlog is empty." : "Nothing matches this filter."}
         </p>
       )}
-      <ul className="item-list">
+      <ul className="item-list backlog-list">
         {visible.map((item) => (
           <ItemCard
             key={item.id}
             item={item}
+            showOwner={(filter === "default" || filter === "ideas") && item.assignee !== me.email}
+            showIntent={filter !== "ideas"}
             selected={route.name === "item" && route.id === item.id}
             actions={
-              <>
-                {item.intent !== "idea" && (
-                  <button type="button" onClick={() => promote.start(item)}>
-                    Add to Now
-                  </button>
-                )}
-                {item.assignee === ANYONE ? (
-                  <button type="button" className="secondary" onClick={() => handleClaim(item)}>
-                    Claim
-                  </button>
-                ) : (
-                  item.intent !== "idea" && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => setReassignTarget(item)}
-                    >
-                      Reassign
-                    </button>
-                  )
-                )}
-                <MoreMenu
-                  label={item.title}
-                  actions={[
-                    ...(item.intent === "idea"
-                      ? [{ label: "Add to Now", onSelect: () => promote.start(item) }]
-                      : []),
-                    {
-                      label: item.is_look ? "Unmark look" : "Mark look",
-                      onSelect: () => void handleToggleLook(item),
-                    },
-                    ...(item.intent === "idea" || item.assignee === ANYONE
-                      ? [{ label: "Reassign", onSelect: () => setReassignTarget(item) }]
-                      : []),
-                    { label: "Drop", onSelect: () => setDropTarget(item), danger: true },
-                  ]}
-                />
-              </>
+              <MoreMenu
+                label={item.title}
+                actions={[
+                  { label: "Add to Now", onSelect: () => promote.start(item) },
+                  ...(item.assignee === ANYONE
+                    ? [{ label: "Claim", onSelect: () => void handleClaim(item) }]
+                    : []),
+                  { label: "Reassign", onSelect: () => setReassignTarget(item) },
+                  {
+                    label: item.is_look ? "Unmark look" : "Mark look",
+                    onSelect: () => void handleToggleLook(item),
+                  },
+                  { label: "Drop", onSelect: () => setDropTarget(item), danger: true },
+                ]}
+              />
             }
           />
         ))}

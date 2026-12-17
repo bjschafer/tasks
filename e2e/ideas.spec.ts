@@ -113,7 +113,7 @@ test("an idea stays searchable after reload and converts both ways", async ({
   await expect(card(task)).toHaveCount(0);
   const more = card(idea).getByRole("button", { name: /More actions/ });
   await more.click();
-  await expect(card(idea).getByRole("menuitem", { name: "Add to Now" })).toBeVisible();
+  await expect(card(idea).getByRole("button", { name: "Add to Now", exact: true })).toBeVisible();
   await more.click();
 
   // Still there after a reload, with no cue to act on it.
