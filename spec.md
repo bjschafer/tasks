@@ -115,7 +115,7 @@ CREATE TABLE idempotency (
 );
 ```
 
-Every state-changing handler writes the item update and its event row in a single D1 batch.
+Every state-changing handler writes the item update and its event row in a single D1 batch. Item intent is not a column; it is derived from `item_events` (§6).
 
 ## 5. State machine and rules
 
@@ -123,21 +123,22 @@ States: `backlog` → `now` → `done`, with `dropped` reachable from `backlog` 
 
 Rules are enforced in the API. A client that violates one gets a `409` with a machine-readable code (§7.3). No rule is advisory.
 
-| #   | Rule                                            | Enforcement                                                                                                                                                                                                                                                                                                          |
-| --- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | Capture always lands in `backlog`.              | `POST /items` ignores any `state` in the body.                                                                                                                                                                                                                                                                       |
-| R2  | Now requires a person.                          | `promote` rejects `assignee = 'anyone'` → `needs_claim`.                                                                                                                                                                                                                                                             |
-| R3  | Now requires a size, unless the item is a look. | `promote` rejects `size IS NULL AND is_look = 0` → `needs_size`.                                                                                                                                                                                                                                                     |
-| R4  | Looks are always `size = '15m'`.                | `mark-look` sets size to `15m`; `PATCH` cannot change size on a look.                                                                                                                                                                                                                                                |
-| R5  | Now is capped per person.                       | `promote` counts `state='now' AND assignee=X`; if `>= now_cap` → `now_full`, unless `swap_out` given.                                                                                                                                                                                                                |
-| R6  | Demote requires a reason.                       | `demote` rejects missing/invalid `reason` → `needs_reason`.                                                                                                                                                                                                                                                          |
-| R7  | Completing a look requires `found` text.        | `complete` on `is_look=1` rejects empty `found` → `needs_found`.                                                                                                                                                                                                                                                     |
-| R8  | Reassign lands in the target's backlog.         | `reassign` sets `state='backlog'` if it was `now`, with a `demote` event reason `reassigned`.                                                                                                                                                                                                                        |
-| R9  | The calendar is opt-in, per item.               | An item is on the calendar only while `calendar_uid` is set. `POST /items/:id/calendar` puts it there and needs a `due_at` (else `needs_due`); `DELETE /items/:id/calendar` takes it off. While it is on, changing `due_at` rewrites the VEVENT and clearing `due_at` takes it off.                                  |
-| R10 | Guests only touch `scope='all'`.                | All handlers filter by scope for `role='guest'`.                                                                                                                                                                                                                                                                     |
-| R11 | Now goes stale.                                 | A `now` item with no event for `prefs.now_stale_days` days (default 3, 1..30) is `stale`: `/review/next` returns it ahead of backlog items until it is kept, demoted, completed, or dropped.                                                                                                                         |
-| R12 | Direct captures need a sorting decision.        | `/review/next?mode=recent` returns backlog items captured from web, share, or Shortcut in the last 7 days when no `reviewed`, `promoted`, or `split` event follows the latest creation/reassignment boundary. Reassignment starts a new boundary for the recipient. Automatic spawn/split/repeat items are excluded. |
-| R13 | A bring-back date defers backlog review.        | `POST /items/:id/resurface` records a local date, IANA time zone, and derived UTC instant in an event. While active it suppresses recent and ordinary aging review; on the chosen local day it enters aging Review until a decision consumes it.                                                                     |
+| #   | Rule                                             | Enforcement                                                                                                                                                                                                                                                                                                                    |
+| --- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R1  | Capture always lands in `backlog`.               | `POST /items` ignores `state` for ordinary tasks. An idea with `state: 'now'` conflicts with R14.                                                                                                                                                                                                                              |
+| R2  | Now requires a person.                           | `promote` rejects `assignee = 'anyone'` → `needs_claim`.                                                                                                                                                                                                                                                                       |
+| R3  | Now requires a size, unless the item is a look.  | `promote` rejects `size IS NULL AND is_look = 0` → `needs_size`.                                                                                                                                                                                                                                                               |
+| R4  | Looks are always `size = '15m'`.                 | `mark-look` sets size to `15m`; `PATCH` cannot change size on a look.                                                                                                                                                                                                                                                          |
+| R5  | Now is capped per person.                        | `promote` counts `state='now' AND assignee=X`; if `>= now_cap` → `now_full`, unless `swap_out` given.                                                                                                                                                                                                                          |
+| R6  | Demote requires a reason.                        | `demote` rejects missing/invalid `reason` → `needs_reason`.                                                                                                                                                                                                                                                                    |
+| R7  | Completing a look requires `found` text.         | `complete` on `is_look=1` rejects empty `found` → `needs_found`.                                                                                                                                                                                                                                                               |
+| R8  | Reassign lands in the target's backlog.          | `reassign` sets `state='backlog'` if it was `now`, with a `demote` event reason `reassigned`.                                                                                                                                                                                                                                  |
+| R9  | The calendar is opt-in, per item.                | An item is on the calendar only while `calendar_uid` is set. `POST /items/:id/calendar` puts it there and needs a `due_at` (else `needs_due`); `DELETE /items/:id/calendar` takes it off. While it is on, changing `due_at` rewrites the VEVENT and clearing `due_at` takes it off.                                            |
+| R10 | Guests only touch `scope='all'`.                 | All handlers filter by scope for `role='guest'`.                                                                                                                                                                                                                                                                               |
+| R11 | Now goes stale.                                  | A `now` item with no event for `prefs.now_stale_days` days (default 3, 1..30) is `stale`: `/review/next` returns it ahead of backlog items until it is kept, demoted, completed, or dropped.                                                                                                                                   |
+| R12 | Directly captured tasks need a sorting decision. | `/review/next?mode=recent` returns backlog tasks captured from web, share, or Shortcut in the last 7 days when no `reviewed`, `promoted`, or `split` event follows the latest creation/reassignment boundary. Reassignment starts a new boundary for the recipient. Ideas and automatic spawn/split/repeat items are excluded. |
+| R13 | A bring-back date defers backlog review.         | `POST /items/:id/resurface` records a local date, IANA time zone, and derived UTC instant in an event. While active it suppresses recent and ordinary aging review; on the chosen local day it enters aging Review until a decision consumes it.                                                                               |
+| R14 | Ideas are not tasks yet.                         | Only undated backlog items off the calendar can become ideas. Ideas skip automatic Review and its digest count. Bring back still works. Promotion converts an idea to a task atomically; demotion keeps it a task.                                                                                                             |
 
 Demote reasons: `blocked`, `not_today`, `wrong_size`, `swapped`, `reassigned`.
 
@@ -154,30 +155,37 @@ there untouched is not "in progress"; it is a decision nobody has made yet.
 Surfacing it in Review turns the quiet guilt into one of the same five
 choices as any other item, and records which one.
 
+R14 keeps ideas out of the work pipeline without making them private. A
+backlog task must be undated and off the calendar before it can become an
+idea, and an idea must become a task before it can take a date or go on the
+calendar. An explicit Bring back date is the only thing that surfaces an idea
+in Review.
+
 ## 6. Event types
 
 Written on every transition. `payload` fields listed per type.
 
-| type                                    | payload                                                                                             |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `created`                               | `{source, due_at?, assignee?}`; source is `web`, `shortcut`, `share`, `spawn`, `split`, or `repeat` |
-| `edited`                                | `{changed: [field,...]}`                                                                            |
-| `claimed`                               | `{from: 'anyone'}`                                                                                  |
-| `reassigned`                            | `{from, to}`                                                                                        |
-| `marked_look` / `unmarked_look`         | `{}`                                                                                                |
-| `promoted`                              | `{swap_out?: item_id}`                                                                              |
-| `demoted`                               | `{reason}`                                                                                          |
-| `completed`                             | `{found?, spawned?: item_id[], minutes_in_now}`                                                     |
-| `dropped`                               | `{reason?, into?: item_id[]}`                                                                       |
-| `restored`                              | `{}`                                                                                                |
-| `split`                                 | `{into: item_id[]}`                                                                                 |
-| `calendar_written` / `calendar_deleted` | `{uid}`                                                                                             |
-| `calendar_error`                        | `{message}`                                                                                         |
-| `promote_rejected`                      | `{code}` (the 409 code; feeds `cap_hit_rate`)                                                       |
-| `reviewed`                              | `{state}` (`backlog` or `now` at the time)                                                          |
-| `started`                               | `{}` (work began on a Now item; for a Look, its clock was started; R11 touch)                       |
-| `resurface_scheduled`                   | `{date, time_zone, resurface_at}`                                                                   |
-| `resurface_canceled`                    | `{date}`                                                                                            |
+| type                                    | payload                                                                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `created`                               | `{source, due_at?, assignee?, intent?}`; source is `web`, `shortcut`, `share`, `spawn`, `split`, or `repeat` |
+| `intent_changed`                        | `{intent}` (`task` or `idea`)                                                                                |
+| `edited`                                | `{changed: [field,...]}`                                                                                     |
+| `claimed`                               | `{from: 'anyone'}`                                                                                           |
+| `reassigned`                            | `{from, to}`                                                                                                 |
+| `marked_look` / `unmarked_look`         | `{}`                                                                                                         |
+| `promoted`                              | `{swap_out?: item_id}`                                                                                       |
+| `demoted`                               | `{reason}`                                                                                                   |
+| `completed`                             | `{found?, spawned?: item_id[], minutes_in_now}`                                                              |
+| `dropped`                               | `{reason?, into?: item_id[]}`                                                                                |
+| `restored`                              | `{}`                                                                                                         |
+| `split`                                 | `{into: item_id[]}`                                                                                          |
+| `calendar_written` / `calendar_deleted` | `{uid}`                                                                                                      |
+| `calendar_error`                        | `{message}`                                                                                                  |
+| `promote_rejected`                      | `{code}` (the 409 code; feeds `cap_hit_rate`)                                                                |
+| `reviewed`                              | `{state}` (`backlog` or `now` at the time)                                                                   |
+| `started`                               | `{}` (work began on a Now item; for a Look, its clock was started; R11 touch)                                |
+| `resurface_scheduled`                   | `{date, time_zone, resurface_at}`                                                                            |
+| `resurface_canceled`                    | `{date}`                                                                                                     |
 
 `reviewed` and `started` change no state. They exist so that "I looked at
 this and decided to keep it" and "I began" both count as touching the item,
@@ -198,6 +206,14 @@ reassignment do not: a handoff carries the schedule to the new assignee,
 including `anyone`. Completion and drop also exclude the item by state;
 restore does not revive the old schedule. Reads derive the active value from
 all event rows, never only the detail page's last 20 events.
+
+Intent follows the same event-derived pattern: the latest `created.payload.intent`
+or `intent_changed.payload.intent` in event row order wins, defaulting to
+`task`. A deliberate `PATCH {intent}` conversion writes `intent_changed`. A
+successful promotion of an idea writes `intent_changed` with `intent: 'task'`
+in the same D1 batch as `promoted`; a failed promotion writes neither, and
+demotion never writes an intent change. Reads derive intent from all event
+rows, never only the detail page's last 20 events.
 
 ## 7. API
 
@@ -220,8 +236,10 @@ PATCH /me
 
 POST  /items
       Headers: Idempotency-Key (optional; 24h dedupe)
-      {title, note?, assignee?, scope?, due_at?, size?, is_look?, calendar?}
+      {title, note?, assignee?, scope?, due_at?, size?, is_look?, intent?, calendar?}
       → 201 item                         (state forced to 'backlog')
+      intent is 'task' (default) or 'idea'. Creating an idea with due_at,
+      calendar: true or state: 'now' → invalid_transition; invalid intent → bad_request.
       calendar: true opts the new item onto the calendar (R9); it needs a
       due_at, else needs_due. Capture clients leave it off.
 
@@ -236,6 +254,9 @@ GET   /items?view=now|backlog|looks|done&assignee=me|<email>|anyone&since=<ts>
 
 GET   /items/:id
       → item + last 20 events
+
+      Items include projected intent ('task' or 'idea'); items with no intent
+      decision project 'task'.
 
 GET   /attention
       → {as_of, due, returning}
@@ -262,15 +283,21 @@ GET   /attention
       consumed by existing resurfacing decisions.
 
 PATCH /items/:id
-      {title?, note?, scope?, due_at?, size?}
-      Rule R4, R9 apply.
+      {title?, note?, scope?, due_at?, size?, intent?}
+      Rule R4, R9, R14 apply. Intent edits convert only in backlog; converting
+      to idea requires no due_at and no calendar_uid, and an idea cannot take
+      a due_at. Conflicting or non-backlog conversion → invalid_transition;
+      invalid intent → bad_request.
 
 POST  /items/:id/claim                   assignee 'anyone' → actor
 POST  /items/:id/reassign   {to}         to = email | 'anyone'; rule R8
 POST  /items/:id/mark-look               sets is_look=1, size='15m'
 POST  /items/:id/unmark-look             sets is_look=0, size=NULL
-POST  /items/:id/promote    {swap_out?}  rules R2, R3, R5
-POST  /items/:id/demote     {reason}     rule R6
+POST  /items/:id/promote    {swap_out?}  rules R2, R3, R5; a successful promote
+                                         of an idea writes intent_changed to
+                                         task in the same batch, while a failed
+                                         promote leaves it an idea
+POST  /items/:id/demote     {reason}     rule R6; demotion keeps task intent
 POST  /items/:id/keep                    backlog or now: writes `reviewed`,
                                          changes nothing else (R11 touch)
 POST  /items/:id/start                   now only: writes `started`; for a Look
@@ -278,7 +305,9 @@ POST  /items/:id/start                   now only: writes `started`; for a Look
                                          explicit start restarts it
 POST  /items/:id/resurface {date, time_zone}
                                          backlog only; records/replaces an
-                                         assignee-oriented bring-back date
+                                         assignee-oriented bring-back date;
+                                         ideas may be scheduled and surface
+                                         when the date arrives
 DELETE /items/:id/resurface              backlog only; cancels an active date;
                                          no-op when none is active
 POST  /items/:id/complete   {found?, spawn?: {title, size, note?} | [...],
@@ -312,6 +341,7 @@ POST  /items/:id/split      {items: [{title, size, note?}, ...]}  1..20 items
 POST   /items/:id/calendar               puts the item on the shared calendar
                                          (R9); needs due_at, else needs_due.
                                          Already on: rewrites the VEVENT.
+                                         An idea → invalid_transition.
 DELETE /items/:id/calendar               takes it off; no-op if it was not on
 
 POST  /ai/draft-items       {purpose: 'look_followups' | 'split', text, context?}
@@ -324,23 +354,27 @@ GET   /review/next?assignee=me|anyone&mode=aging|recent
         mode defaults to `aging` for compatibility.
         aging: first any stale Now item (R11; assignee=me only, since Now has
         an owner), oldest promoted first; then backlog items whose active
-        bring-back instant has arrived, earliest first; then backlog items for
-        that assignee not touched in the last 7 days, oldest first. An active
+        bring-back instant has arrived, earliest first (including ideas with
+        an explicit Bring back); then backlog tasks for that assignee not
+        touched in the last 7 days, oldest first (ideas excluded). An active
         future bring-back schedule suppresses ordinary aging. "Touched" = any
         event, including `reviewed`. The item carries the same derived fields
         as view=now plus its active resurface value when applicable.
-        recent: backlog items whose `created.source` is web, share, or
+        recent: backlog tasks whose `created.source` is web, share, or
         shortcut, created in the last 7 days, with no sorting decision after
-        the latest creation/reassignment boundary, oldest first. The bounded
-        window prevents a historical migration queue; items receive no hidden
-        processed marker when they age out and may enter aging Review normally.
-        Scheduling is a sorting decision, and an active schedule remains out
-        of recent mode after reassignment so it can travel to the recipient.
+        the latest creation/reassignment boundary, oldest first (ideas
+        excluded). The bounded window prevents a historical migration queue;
+        items receive no hidden processed marker when they age out and may
+        enter aging Review normally. Scheduling is a sorting decision, and an
+        active schedule remains out of recent mode after reassignment so it
+        can travel to the recipient.
 
 GET   /digest
       → {body}                           what the daily digest (§15) would say
                                          right now for the actor; body is null
-                                         when there is nothing to say
+                                         when there is nothing to say. Ideas are
+                                         excluded from automatic review totals;
+                                         an explicit Bring back still surfaces.
 
 GET   /events?item=<id>|since=<ts>&limit=200
       → {events: [...]}
@@ -366,7 +400,9 @@ All transitions return the updated item. `promote` additionally returns `{item, 
 { "error": "now_full", "message": "Now is full (5/5).", "now": [ ...items ] }
 ```
 
-Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `needs_due`, `now_full`, `invalid_transition`, `forbidden_scope`, `not_found`, `calendar_failed`, `ai_failed`.
+Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `needs_due`, `now_full`, `invalid_transition`, `forbidden_scope`, `not_found`, `bad_request`, `calendar_failed`, `ai_failed`.
+
+`bad_request` (400) is returned for malformed JSON or invalid input values, including an unknown `intent`. Intent conflicts return `invalid_transition` with a message naming the fix: clear the date or calendar first, or convert the item in Backlog.
 
 `needs_due` (409) is returned when something is asked onto the calendar without a `due_at`. There is no VEVENT to write without a date.
 
@@ -393,7 +429,7 @@ Codes: `needs_claim`, `needs_size`, `needs_reason`, `needs_found`, `needs_due`, 
 
 Both default `assignee` to the actor and `scope` to `household`.
 
-Capture stays dumb on purpose: no sizing, no splitting, no AI at the point of capture. A blob captured in a hurry gets broken into items later, in-app, via `POST /items/:id/split` (§7.2).
+Capture stays dumb on purpose: no sizing, no splitting, no AI at the point of capture. `POST /items` accepts optional `intent: 'idea'`; it needs only a title and cannot carry `due_at` or `calendar: true`. Quick capture remains an ordinary task by default. A blob captured in a hurry gets broken into items later, in-app, via `POST /items/:id/split` (§7.2).
 
 ## 10. Frontend v1
 
@@ -406,12 +442,12 @@ One PWA served by the Worker. Per-user prefs from `/me` drive layout.
    - Cards show ownership, size, due labels and Look timing, not elapsed age, stale badges or last activity. Item detail shows history and, for stale Now items, check-in status and last activity.
    - **Work on this** writes `started` the first time and pins the task in `prefs.focus_item`. **Return to this** only changes the pin. For Looks, **Start 15 minutes** writes `started`, starts the countdown and pins the item; only explicit Restart resets the clock. Rendering, polling and expanding the list write no start events.
    - The focused item comes first under **Doing**. Other Now items collapse behind a keyboard- and touch-accessible control with a count. **Leave focus** clears only the pin. Switching focus does not demote an item. **Put aside** still requires a reason and records a `demoted` event. The pin survives reload and clears when the item leaves Now. Preference failures roll back the optimistic focus and are surfaced; a failed `/start` never presents the task as started or focused.
-2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's. A sort control offers oldest first (the default), newest first, due soonest, and quickest first; undated and unsized items sort last, and age is always the tiebreak. The choice is stored as `prefs.backlog_sort` so it follows the person between devices. Ordering is a display choice the screen makes over the whole view the API returned, not a rule the API enforces. Cards omit elapsed age; due labels, ownership, and size remain. Actions: **Add to Now** (the normal promote transition, with a size picker if unsized and swap dialog on `now_full`), mark-look, claim, reassign, drop.
-3. **Review** — has separate Recent captures and Check-ins modes (the latter is API `mode=aging`) and calls `/review/next` one item at a time. A visit offers a batch of three explicit decisions and shows progress through that batch instead of foregrounding the full queue count. After the third successful decision it fetches no unseen item and offers **Go to Now** or **Review more**, which begins another batch of three. If fewer than three items remain, the mode ends naturally. Merely viewing, canceling or failing an action does not increment progress; leaving or reloading does not decide unseen items. A Mine / Anyone chip switches queues and starts a fresh batch. The Review tab is the entry point to both modes; Now shows no review links, counts, or polls. Backlog items offer **Add to Now** (normal promotion), Keep for later (`/keep`), Bring back on a local date, Look, Split, and Drop. A stale Now item (R11) asks **Still relevant?** and offers Keep in Now (`/keep`), Put aside (the normal reason picker and demote transition), Look, Split, and Drop. Real due and overdue dates remain visible, and choosing a bring-back day after an earlier deadline warns that the deadline remains. Loading and request failures remain distinct from an empty queue; a repeated item after a successful action is shown as an error rather than a false completion.
+2. **Backlog** — actor's + `anyone` items, oldest first, with a filter for Jackie's/housemate's and a visible **Ideas** filter that narrows the list to ideas. Ideas are labeled and cannot take a date or calendar membership until converted. A sort control offers oldest first (the default), newest first, due soonest, and quickest first; undated and unsized items sort last, and age is always the tiebreak. The choice is stored as `prefs.backlog_sort` so it follows the person between devices. Ordering is a display choice the screen makes over the whole view the API returned, not a rule the API enforces. Cards omit elapsed age; due labels, ownership, and size remain. Actions: **Add to Now** (the normal promote transition, with a size picker if unsized and swap dialog on `now_full`), mark-look, claim, reassign, drop.
+3. **Review** — has separate Recent captures and Check-ins modes (the latter is API `mode=aging`) and calls `/review/next` one item at a time. Ideas are excluded from both modes and their counts; an explicit Bring back still surfaces in Check-ins. A visit offers a batch of three explicit decisions and shows progress through that batch instead of foregrounding the full queue count. After the third successful decision it fetches no unseen item and offers **Go to Now** or **Review more**, which begins another batch of three. If fewer than three items remain, the mode ends naturally. Merely viewing, canceling or failing an action does not increment progress; leaving or reloading does not decide unseen items. A Mine / Anyone chip switches queues and starts a fresh batch. The Review tab is the entry point to both modes; Now shows no review links, counts, or polls. Backlog items offer **Add to Now** (normal promotion), Keep for later (`/keep`), Bring back on a local date, Look, Split, and Drop. A stale Now item (R11) asks **Still relevant?** and offers Keep in Now (`/keep`), Put aside (the normal reason picker and demote transition), Look, Split, and Drop. Real due and overdue dates remain visible, and choosing a bring-back day after an earlier deadline warns that the deadline remains. Loading and request failures remain distinct from an empty queue; a repeated item after a successful action is shown as an error rather than a false completion.
 4. **Done** — completed and dropped items, last 30 days, with a link to **Patterns**. A dropped item's detail page can restore it to the backlog.
 5. **Patterns** — renders `/stats` in plain language: the counts, median time in Now, cap hit rate, demote reasons as a bar list, look conversion, backlog age; 7 and 30 day windows; per-person for members. Text and CSS bars, no chart library. This is the only place the event log is read back, and the reason it is kept.
 6. **Inbox** — see §14.5. Also hosts the digest setting (§15).
-7. **Add**, **Help**, and the item detail. Add starts with one free-text capture field: its first nonblank line is the title and its remaining lines are the note. Assignee, size, due date, extra note, calendar, and sharing controls are collapsed under Details. Successful capture clears the form in place and confirms it briefly so another thought can be entered; Add links directly back to Now. Now has the same capture form behind a small Capture control, without changing the focused item. An unfinished capture and its details are stored in browser local storage under the signed-in email until a confirmed creation or explicit discard. A `calendar_failed` response counts as confirmed creation and clears the draft. A new Web Share Target payload cannot overwrite a stored draft without an explicit append, replace, or keep choice. This storage is draft restoration only, not an offline submission queue.
+7. **Add**, **Help**, and the item detail. Add starts with one free-text capture field: its first nonblank line is the title and its remaining lines are the note. Assignee, size, due date, extra note, calendar, and sharing controls are collapsed under Details. Expanded capture offers **Just an idea** for a title alone, with no date, size, or schedule required and visibility made explicit before saving; ideas stay household-shared, not private, and appear under the **Ideas** filter in Backlog. Item detail shows an idea's kind and offers conversion only in Backlog: an undated, off-calendar task can be kept as an idea, and an idea can be made a task before it takes a date or calendar event. Successful capture clears the form in place and confirms it briefly so another thought can be entered; Add links directly back to Now. Now has the same capture form behind a small Capture control, without changing the focused item. An unfinished capture and its details are stored in browser local storage under the signed-in email until a confirmed creation or explicit discard. A `calendar_failed` response counts as confirmed creation and clears the draft. A new Web Share Target payload cannot overwrite a stored draft without an explicit append, replace, or keep choice. This storage is draft restoration only, not an offline submission queue.
 
 On the calendar: the item detail sits next to the due date editor as a single
 "on the household calendar" toggle, calling `POST`/`DELETE /items/:id/calendar`.
@@ -423,9 +459,9 @@ marker; a date alone gets none.
 Bring back: a backlog item's Review actions and detail page can schedule,
 reschedule, or cancel one local calendar day. The item stays in Backlog and
 searchable throughout. It returns in Review's Check-ins mode and on its
-assignee's Now screen, not as an exact-time notification. A Now item must
-first use the normal Put aside transition. This control never writes `due_at`
-or `calendar_uid`.
+assignee's Now screen, not as an exact-time notification. This works for
+ideas too. A Now item must first use the normal Put aside transition. This
+control never writes `due_at` or `calendar_uid`.
 
 Complete-and-repeat: the complete dialog offers "do this again in" with a few presets (1 day, 3 days, a week, 2 weeks, a month) and a custom number of days; on confirm it sends `repeat`.
 
@@ -455,11 +491,15 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - Add accepts a title alone or a title followed by paragraph text, creates one backlog item with the actor's default ownership and scope, and clears only after confirmed creation. Reloading restores an unfinished account-scoped draft; a failed request preserves it; a `calendar_failed` response clears it without submitting the item again.
 - A Web Share Target payload preserves distinct title, text, and URL values without duplicating an identical field. If an unfinished draft exists, the payload waits for an explicit append, replace, or keep choice. Capture from Now leaves `prefs.focus_item` unchanged.
 - Capturing from the Shortcut twice with the same Idempotency-Key creates one item.
+- Creating an idea stores optional `intent` in `created` and projects `intent: 'idea'`; items with no intent decision project `task`. `PATCH {intent}` writes `intent_changed` only in backlog, requires an undated off-calendar item to become an idea, and rejects dated or calendar items converted to idea, ideas given a date or calendar, and non-backlog intent edits with `invalid_transition`; an invalid intent returns `bad_request`. Creating an idea with `due_at` or `calendar: true` returns `invalid_transition` and writes nothing.
+- Promoting an idea writes `intent_changed{intent:'task'}` in the same batch as `promoted`; a failed promotion leaves it an idea, and demotion keeps task intent.
+- Ideas are excluded from recent captures and untouched-backlog aging Review, their counts, and the digest, while an explicit Bring back still surfaces. Ideas follow household scope rules and are never private.
+- Expanded capture offers **Just an idea** with a title alone, optional notes and explicit household visibility. The Backlog **Ideas** filter searches titles and notes across visible ideas. Item detail converts only undated, off-calendar backlog items to ideas.
 - Promoting a sixth item returns `now_full` with the five current items; promoting with `swap_out` succeeds and logs a `demoted{reason:'swapped'}` event on the swapped item.
 - Promoting an unsized non-look returns `needs_size`; marking it a look then promoting succeeds.
 - Completing a look without `found` returns `needs_found`; with `found` and `spawn` creates a linked backlog item.
 - Setting `due_at` on an item writes nothing to the calendar. `POST /items/:id/calendar` on it creates a VEVENT visible on Jackie's phone within one sync; changing `due_at` afterwards moves that event; clearing `due_at`, or `DELETE /items/:id/calendar`, deletes it and leaves `calendar_uid` NULL.
-- `POST /items/:id/calendar` on an item with no `due_at` returns `needs_due` and writes nothing.
+- `POST /items/:id/calendar` without a due date returns `needs_due` for a task or `invalid_transition` for an idea, and writes nothing.
 - Completing with `repeat` puts the copy on the calendar only if the completed item was on it.
 - Housemate login via one-time PIN sees only `scope='all'` items and cannot see `/stats` per-user breakdown for others.
 - `/stats` returns non-null numbers after ten transitions.
@@ -481,7 +521,7 @@ Wrangler secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `FASTMAIL_USER`, `FASTMAIL
 - `POST /start` on an ordinary task or Look in Now sets `started_at` on `view=now`; on a backlog item it returns `invalid_transition`. Starting an ordinary task focuses it, while returning to it, reloading, polling, or revealing other Now items does not write another `started` event. Starting a Look also focuses it without adding a second Start control or resetting its timer except through explicit Restart.
 - Completing with `repeat: {after_days: 7}` creates a backlog item with the same title and assignee, `spawned_from` the original, `due_at` seven days out, and a `created{source:'repeat'}` event.
 - `/stats.counts.reviewed` increments on `POST /keep`.
-- With `digest_hour` unset, the scheduled handler sends nothing. With it set to the current hour in `digest_tz` and something to say, it pushes one message to that user; a user with an empty Now and nothing to review gets none.
+- With `digest_hour` unset, the scheduled handler sends nothing. With it set to the current hour in `digest_tz` and something to say, it pushes one message to that user; a user with an empty Now and nothing to review gets none. A user whose only backlog items are plain ideas has nothing waiting and gets none; an explicit Bring back still counts once ready.
 
 ## 14. Notifications
 
@@ -650,8 +690,10 @@ The body is assembled from the segments that apply, in this order, joined by
 | review         | `2 waiting for a decision` (aging mode only: stale Now + ready scheduled items + backlog untouched 7 days, per `/review/next?mode=aging`) |
 | done this week | `4 done this week` (completed in the last 7 days, by anyone, for the actor's items)                                                       |
 
-A check-in count names the oldest one's days since activity. When Now is
-empty and nothing is waiting, there is no digest at all, whatever was done this week:
+A check-in count names the oldest one's days since activity. Ideas are
+excluded from the review total; an explicit Bring back that has arrived still
+surfaces through aging Review and counts once ready. When Now is empty and
+nothing is waiting, there is no digest at all, whatever was done this week:
 silence is the signal that nothing is owed. `GET /digest` returns the same
 body (or null) so the Inbox can show what tomorrow's would say and tests can
 check the wording.

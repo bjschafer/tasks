@@ -1,5 +1,5 @@
 import { ANYONE, type ReviewMode } from "../shared/api";
-import { type AppContext, type ItemRow, type UserRow, mapItem } from "./db";
+import { CURRENT_INTENT, type AppContext, type ItemRow, type UserRow, mapItem } from "./db";
 import { badRequest } from "./errors";
 import { attachNowMeta, staleDaysFor } from "./now-meta";
 import { activeResurfaceForItem, activeResurfacesForBacklog } from "./resurfacing";
@@ -7,15 +7,14 @@ import { activeResurfaceForItem, activeResurfacesForBacklog } from "./resurfacin
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const REVIEW_MODES: readonly ReviewMode[] = ["aging", "recent"];
 
-/** Backlog items for `assignee`, untouched for 7 days, oldest created first.
- * Shared by both review/next branches (spec §7.2). */
+/** Only tasks age into Review. Explicit Bring back choices are independent. */
 async function untouchedBacklog(
   env: Env,
   user: UserRow,
   assignee: string,
   now: number,
 ): Promise<ItemRow[]> {
-  const conditions = ["state = 'backlog'", "assignee = ?"];
+  const conditions = ["state = 'backlog'", "assignee = ?", `${CURRENT_INTENT} = 'task'`];
   const params: unknown[] = [assignee];
   if (user.role === "guest") conditions.push("scope = 'all'");
 
@@ -33,12 +32,16 @@ async function untouchedBacklog(
   return results;
 }
 
-async function backlogItems(env: Env, user: UserRow, assignee: string): Promise<ItemRow[]> {
-  const conditions = ["state = 'backlog'", "assignee = ?"];
+async function scheduledItems(env: Env, user: UserRow, assignee: string): Promise<ItemRow[]> {
+  const conditions = [
+    "state = 'backlog'",
+    "assignee = ?",
+    "EXISTS (SELECT 1 FROM item_events e WHERE e.item_id = items.id AND e.type = 'resurface_scheduled')",
+  ];
   const params: unknown[] = [assignee];
   if (user.role === "guest") conditions.push("scope = 'all'");
   const { results } = await env.DB.prepare(
-    `SELECT * FROM items WHERE ${conditions.join(" AND ")} ORDER BY created_at ASC`,
+    `SELECT *, ${CURRENT_INTENT} AS intent FROM items WHERE ${conditions.join(" AND ")} ORDER BY created_at ASC`,
   )
     .bind(...params)
     .all<ItemRow>();
@@ -53,12 +56,12 @@ async function backlogReviewQueue(
   assignee: string,
   now: number,
 ): Promise<ItemRow[]> {
-  const [all, untouched, schedules] = await Promise.all([
-    backlogItems(env, user, assignee),
+  const [scheduled, untouched, schedules] = await Promise.all([
+    scheduledItems(env, user, assignee),
     untouchedBacklog(env, user, assignee, now),
     activeResurfacesForBacklog(env, user, assignee),
   ]);
-  const due = all
+  const due = scheduled
     .filter((row) => {
       const schedule = schedules.get(row.id);
       return schedule ? Date.parse(schedule.resurface_at) <= now : false;
@@ -129,6 +132,7 @@ async function recentCaptures(env: Env, user: UserRow, assignee: string): Promis
   const conditions = [
     "items.state = 'backlog'",
     "items.assignee = ?",
+    `${CURRENT_INTENT} = 'task'`,
     "created.type = 'created'",
     "created.at >= ?",
     "json_extract(created.payload, '$.source') IN ('web', 'shortcut', 'share')",

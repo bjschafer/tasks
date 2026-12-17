@@ -56,6 +56,7 @@ export function Backlog() {
   const [reassignTarget, setReassignTarget] = useState<Item | null>(null);
   const [dropTarget, setDropTarget] = useState<Item | null>(null);
   const [addTitle, setAddTitle] = useState("");
+  const [ideaSearch, setIdeaSearch] = useState("");
   const [adding, setAdding] = useState(false);
 
   const promote = usePromoteFlow(reportError, () => {
@@ -67,13 +68,22 @@ export function Backlog() {
 
   const visible = useMemo(() => {
     let items: Item[];
-    if (filter === "default")
+    if (filter === "ideas") {
+      const query = ideaSearch.trim().toLowerCase();
+      items = allItems.filter(
+        (item) =>
+          item.intent === "idea" &&
+          (!query ||
+            item.title.toLowerCase().includes(query) ||
+            item.note.toLowerCase().includes(query)),
+      );
+    } else if (filter === "default")
       items = allItems.filter((i) => i.assignee === me.email || i.assignee === ANYONE);
     else if (filter === "mine") items = allItems.filter((i) => i.assignee === me.email);
     else if (filter === ANYONE) items = allItems.filter((i) => i.assignee === ANYONE);
     else items = allItems.filter((i) => i.assignee === filter);
     return sortBacklog(items, sort);
-  }, [allItems, filter, me.email, sort]);
+  }, [allItems, filter, ideaSearch, me.email, sort]);
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -152,17 +162,29 @@ export function Backlog() {
           ))}
         </select>
       </header>
-      <form className="add-form" onSubmit={handleAdd}>
-        <input
-          value={addTitle}
-          onChange={(e) => setAddTitle(e.target.value)}
-          placeholder="Add an item"
-          aria-label="New item title"
-        />
-        <button type="submit" disabled={adding}>
-          Add
-        </button>
-      </form>
+      {filter === "ideas" ? (
+        <div className="add-form">
+          <input
+            type="search"
+            aria-label="Search backlog"
+            placeholder="Search ideas and notes"
+            value={ideaSearch}
+            onChange={(e) => setIdeaSearch(e.target.value)}
+          />
+        </div>
+      ) : (
+        <form className="add-form" onSubmit={handleAdd}>
+          <input
+            value={addTitle}
+            onChange={(e) => setAddTitle(e.target.value)}
+            placeholder="Add an item"
+            aria-label="New item title"
+          />
+          <button type="submit" disabled={adding}>
+            Add
+          </button>
+        </form>
+      )}
       <div className="chip-row">
         <button
           type="button"
@@ -171,6 +193,14 @@ export function Backlog() {
           onClick={() => setFilter("default")}
         >
           Mine + Anyone
+        </button>
+        <button
+          type="button"
+          className={filter === "ideas" ? "chip active" : "chip"}
+          aria-pressed={filter === "ideas"}
+          onClick={() => setFilter("ideas")}
+        >
+          Ideas
         </button>
         <button
           type="button"
@@ -213,31 +243,37 @@ export function Backlog() {
             selected={route.name === "item" && route.id === item.id}
             actions={
               <>
-                <button type="button" onClick={() => promote.start(item)}>
-                  Add to Now
-                </button>
-                {/* One ownership slot: take it if nobody has, hand it on if someone has. */}
+                {item.intent !== "idea" && (
+                  <button type="button" onClick={() => promote.start(item)}>
+                    Add to Now
+                  </button>
+                )}
                 {item.assignee === ANYONE ? (
                   <button type="button" className="secondary" onClick={() => handleClaim(item)}>
                     Claim
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => setReassignTarget(item)}
-                  >
-                    Reassign
-                  </button>
+                  item.intent !== "idea" && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setReassignTarget(item)}
+                    >
+                      Reassign
+                    </button>
+                  )
                 )}
                 <MoreMenu
                   label={item.title}
                   actions={[
+                    ...(item.intent === "idea"
+                      ? [{ label: "Add to Now", onSelect: () => promote.start(item) }]
+                      : []),
                     {
                       label: item.is_look ? "Unmark look" : "Mark look",
                       onSelect: () => void handleToggleLook(item),
                     },
-                    ...(item.assignee === ANYONE
+                    ...(item.intent === "idea" || item.assignee === ANYONE
                       ? [{ label: "Reassign", onSelect: () => setReassignTarget(item) }]
                       : []),
                     { label: "Drop", onSelect: () => setDropTarget(item), danger: true },

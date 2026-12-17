@@ -43,6 +43,7 @@ function initialState(email: string): InitialState {
 
 function hasExtraDetails(draft: CaptureDraft, email: string): boolean {
   return (
+    draft.idea ||
     draft.note.trim().length > 0 ||
     draft.assignee !== email ||
     draft.size !== "" ||
@@ -119,6 +120,7 @@ export function CaptureForm({ onSaved }: Props) {
     setSubmitting(true);
     try {
       const item = await createItem({
+        intent: draft.idea ? "idea" : undefined,
         title: parsed.title,
         note: mergeCaptureNotes(parsed.note, draft.note),
         assignee: draft.assignee,
@@ -183,6 +185,17 @@ export function CaptureForm({ onSaved }: Props) {
       >
         <summary>Details</summary>
         <div className="capture-detail-fields">
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={draft.idea}
+              onChange={(e) => update("idea", e.target.checked)}
+            />
+            Just an idea
+          </label>
+          {draft.idea && (
+            <p className="picker-hint">No automatic check-ins. You can still choose Bring back.</p>
+          )}
           <label>
             Additional note
             <textarea
@@ -219,14 +232,16 @@ export function CaptureForm({ onSaved }: Props) {
               ))}
             </select>
           </label>
-          <label>
-            Due date
-            <input
-              type="date"
-              value={draft.dueDate}
-              onChange={(e) => update("dueDate", e.target.value)}
-            />
-          </label>
+          {(!draft.idea || draft.dueDate) && (
+            <label>
+              Due date
+              <input
+                type="date"
+                value={draft.dueDate}
+                onChange={(e) => update("dueDate", e.target.value)}
+              />
+            </label>
+          )}
           {draft.dueDate && (
             <label className="checkbox-row">
               <input
@@ -249,6 +264,13 @@ export function CaptureForm({ onSaved }: Props) {
           )}
         </div>
       </details>
+      {draft.idea && (
+        <p className="picker-hint">
+          {me.role === "member" && !draft.shared
+            ? "Visible to household members."
+            : "Visible to household members and guests."}
+        </p>
+      )}
       <div className="capture-actions">
         {dirty && (
           <button type="button" className="secondary" onClick={discard}>

@@ -181,8 +181,11 @@ export function describeEvent(evt: ItemEvent): string {
       const source = payloadString(p, "source") ?? "web";
       if (source === "split") return "Created by splitting another item";
       if (source === "repeat") return "Created by repeating a finished item";
+      if (p.intent === "idea") return `Saved as an idea via ${source}`;
       return `Created via ${source}`;
     }
+    case "intent_changed":
+      return p.intent === "idea" ? "Kept as an idea" : "Made a task";
     case "edited": {
       const changed = p.changed;
       return `Edited: ${Array.isArray(changed) ? changed.join(", ") : "fields changed"}`;

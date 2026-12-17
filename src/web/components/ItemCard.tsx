@@ -27,6 +27,7 @@ export function ItemCard({ item, actions, selected, focused, extra }: Props) {
       className={`item-card assignee-${owner}${selected ? " selected" : ""}${
         focused ? " focus" : ""
       }`}
+      data-intent={item.intent}
       aria-current={selected ? "true" : undefined}
     >
       <div className="item-card-main">
@@ -39,6 +40,7 @@ export function ItemCard({ item, actions, selected, focused, extra }: Props) {
           {item.state === "done" && <span className="badge badge-done">Done</span>}
           {item.state === "dropped" && <span className="badge badge-dropped">Dropped</span>}
           {item.is_look && <span className="badge badge-look">Look</span>}
+          {item.intent === "idea" && <span className="badge">Idea</span>}
           {due && (
             <span
               className={`badge badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}
@@ -49,7 +51,9 @@ export function ItemCard({ item, actions, selected, focused, extra }: Props) {
           {item.calendar_uid && <span className="badge badge-calendar">Calendar</span>}
           {me.role === "member" && item.scope === "all" && <span className="badge">Shared</span>}
           <span className="item-facts">
-            <span className="item-size">{sizeLabel(item.size)}</span>
+            {(item.intent !== "idea" || item.size) && (
+              <span className="item-size">{sizeLabel(item.size)}</span>
+            )}
             {finished && (
               <span className="item-age">
                 {item.state === "done" ? "Completed" : "Dropped"}{" "}

@@ -1,12 +1,20 @@
 import type { Context } from "hono";
-import type { EventType, Item, ItemEvent, Role } from "../shared/api";
+import type { EventType, Item, ItemEvent, ItemIntent, Role } from "../shared/api";
 import { badRequest, notFound } from "./errors";
+
+// Use insertion order even when several decisions share the same timestamp.
+export const CURRENT_INTENT = `COALESCE((
+  SELECT json_extract(decision.payload, '$.intent') FROM item_events decision
+  WHERE decision.item_id = items.id AND decision.type IN ('created', 'intent_changed')
+  ORDER BY decision.rowid DESC LIMIT 1
+), 'task')`;
 
 export interface ItemRow {
   id: string;
   title: string;
   note: string;
   state: string;
+  intent?: ItemIntent;
   assignee: string;
   scope: string;
   is_look: number;
@@ -63,6 +71,7 @@ export function mapItem(row: ItemRow): Item {
     title: row.title,
     note: row.note,
     state: row.state as Item["state"],
+    intent: row.intent ?? "task",
     assignee: row.assignee,
     scope: row.scope as Item["scope"],
     is_look: !!row.is_look,
@@ -123,7 +132,9 @@ export async function isKnownEmail(env: Env, email: string): Promise<boolean> {
 }
 
 export async function getItemRow(env: Env, id: string): Promise<ItemRow | null> {
-  return env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<ItemRow>();
+  return env.DB.prepare(`SELECT *, ${CURRENT_INTENT} AS intent FROM items WHERE id = ?`)
+    .bind(id)
+    .first<ItemRow>();
 }
 
 /** Fetch an item, applying guest scope visibility (spec R10): a guest
@@ -145,10 +156,17 @@ export function eventInsert(
     at: string;
     payload?: Record<string, unknown>;
   },
+  guard?: "afterUpdate" | "ifIdea",
 ): D1PreparedStatement {
-  return env.DB.prepare(
-    "INSERT INTO item_events (id, item_id, type, actor, at, payload) VALUES (?, ?, ?, ?, ?, ?)",
-  ).bind(e.id, e.item_id, e.type, e.actor, e.at, JSON.stringify(e.payload ?? {}));
+  const values = [e.id, e.item_id, e.type, e.actor, e.at, JSON.stringify(e.payload ?? {})];
+  let sql =
+    "INSERT INTO item_events (id, item_id, type, actor, at, payload) SELECT ?, ?, ?, ?, ?, ?";
+  if (guard === "afterUpdate") sql += " WHERE changes() = 1";
+  if (guard === "ifIdea") {
+    sql += ` FROM items WHERE id = ? AND ${CURRENT_INTENT} = 'idea'`;
+    values.push(e.item_id);
+  }
+  return env.DB.prepare(sql).bind(...values);
 }
 
 /** `c.req.param(name)` types as `string | undefined` on our generic

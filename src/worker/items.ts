@@ -5,6 +5,7 @@ import {
   type CreateItemBody,
   type CreateSource,
   type Item,
+  type ItemIntent,
   type PatchItemBody,
   type Scope,
 } from "../shared/api";
@@ -12,7 +13,9 @@ import { writeThroughCalendar } from "./calendar";
 import {
   type AppContext,
   type ItemRow,
+  CURRENT_INTENT,
   eventInsert,
+  getItemRow,
   getUserRow,
   getVisibleItemRow,
   mapEvent,
@@ -40,6 +43,24 @@ function isValidSize(v: unknown): v is Item["size"] {
 
 function isValidDueAt(v: string): boolean {
   return !Number.isNaN(Date.parse(v));
+}
+
+function validateIntent(intent: ItemIntent | undefined) {
+  if (intent !== undefined && intent !== "task" && intent !== "idea") {
+    throw badRequest("invalid intent");
+  }
+}
+
+function checkIdeaFields(body: CreateItemBody | PatchItemBody) {
+  if (
+    body.due_at != null ||
+    ("calendar" in body && body.calendar === true) ||
+    ("state" in body && body.state === "now")
+  ) {
+    throw invalidTransition(
+      "Choose a task for a due date, calendar event or Now. Ideas stay in Backlog.",
+    );
+  }
 }
 
 /** Throws calendar_failed (spec §7.3) if the write-through fails, otherwise
@@ -70,6 +91,8 @@ export async function addToCalendar(c: AppContext): Promise<Response> {
   if (row.state !== "backlog" && row.state !== "now") {
     throw invalidTransition("item is not in backlog or now");
   }
+  if (row.intent === "idea")
+    throw invalidTransition("Make it a task before adding it to the calendar.");
   if (!row.due_at) throw needsDue();
 
   return c.json(await syncCalendar(env, mapItem(row), user.email, "put"));
@@ -98,6 +121,8 @@ export async function createItem(c: AppContext): Promise<Response> {
     throw badRequest("title is required");
   }
 
+  validateIntent(body.intent);
+  if (body.intent === "idea") checkIdeaFields(body);
   const note = typeof body.note === "string" ? body.note : "";
 
   const scope: Scope =
@@ -144,10 +169,11 @@ export async function createItem(c: AppContext): Promise<Response> {
       .bind(idemKey)
       .first<{ item_id: string; created_at: string }>();
     if (existing && Date.now() - Date.parse(existing.created_at) < IDEMPOTENCY_WINDOW_MS) {
-      const row = await env.DB.prepare("SELECT * FROM items WHERE id = ?")
-        .bind(existing.item_id)
-        .first<ItemRow>();
-      if (row) return c.json(mapItem(row), 200);
+      const row = await getItemRow(env, existing.item_id);
+      if (row) {
+        if (user.role === "guest" && row.scope !== "all") throw notFound();
+        return c.json(mapItem(row), 200);
+      }
     }
   }
 
@@ -159,6 +185,7 @@ export async function createItem(c: AppContext): Promise<Response> {
   // the event stream, so a later reassignment off of 'anyone' doesn't
   // retroactively look like the creation was for that person.
   const createdPayload: Record<string, unknown> = { source };
+  if (body.intent === "idea") createdPayload.intent = "idea";
   if (dueAt) createdPayload.due_at = dueAt;
   if (assignee !== user.email && assignee !== ANYONE) createdPayload.assignee = assignee;
 
@@ -198,7 +225,7 @@ export async function createItem(c: AppContext): Promise<Response> {
   }
   await env.DB.batch(statements);
 
-  const row = await env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<ItemRow>();
+  const row = await getItemRow(env, id);
   if (!row) throw new ApiError(500, "internal", "item vanished after insert");
   let item = mapItem(row);
 
@@ -269,7 +296,8 @@ export async function listItems(c: AppContext): Promise<Response> {
     params.push(since);
   }
 
-  const sql = `SELECT * FROM items WHERE ${conditions.join(" AND ")} ORDER BY ${VIEW_ORDER[view]}`;
+  const columns = view === "now" ? "*" : `*, ${CURRENT_INTENT} AS intent`;
+  const sql = `SELECT ${columns} FROM items WHERE ${conditions.join(" AND ")} ORDER BY ${VIEW_ORDER[view]}`;
   const { results } = await env.DB.prepare(sql)
     .bind(...params)
     .all<ItemRow>();
@@ -320,7 +348,7 @@ export async function getItem(c: AppContext): Promise<Response> {
   const row = await getVisibleItemRow(env, id, user);
 
   const { results } = await env.DB.prepare(
-    "SELECT * FROM item_events WHERE item_id = ? ORDER BY at DESC LIMIT 20",
+    "SELECT * FROM item_events WHERE item_id = ? ORDER BY at DESC, rowid DESC LIMIT 20",
   )
     .bind(id)
     .all<{
@@ -343,6 +371,18 @@ export async function patchItem(c: AppContext): Promise<Response> {
   const id = requiredParam(c, "id");
   const row = await getVisibleItemRow(env, id, user);
   const body = await parseJsonBody<PatchItemBody>(c);
+
+  validateIntent(body.intent);
+  if (body.intent !== undefined && row.state !== "backlog") {
+    throw invalidTransition("Only backlog items can change between tasks and ideas.");
+  }
+  const converting = body.intent !== undefined && body.intent !== row.intent;
+  if ((body.intent ?? row.intent) === "idea") {
+    if (row.due_at || row.calendar_uid) {
+      throw invalidTransition("Remove the due date and calendar event before making this an idea.");
+    }
+    checkIdeaFields(body);
+  }
 
   if (body.size !== undefined && row.is_look) {
     throw new ApiError(409, "invalid_transition", "size cannot change on a look");
@@ -403,7 +443,7 @@ export async function patchItem(c: AppContext): Promise<Response> {
     }
   }
 
-  if (changed.length === 0) {
+  if (!converting && changed.length === 0) {
     return c.json(mapItem(row));
   }
 
@@ -412,21 +452,56 @@ export async function patchItem(c: AppContext): Promise<Response> {
   params.push(now);
   params.push(id);
 
-  await env.DB.batch([
-    env.DB.prepare(`UPDATE items SET ${sets.join(", ")} WHERE id = ?`).bind(...params),
-    eventInsert(env, {
-      id: newId(),
-      item_id: id,
-      type: "edited",
-      actor: user.email,
-      at: now,
-      payload: { changed },
-    }),
-  ]);
+  // Recheck the decision inside the batch: a concurrent promotion or date
+  // edit must not let an idea acquire a deadline or enter Now as an idea.
+  let where = "id = ?";
+  if (converting || newDueAt) {
+    where += ` AND ${CURRENT_INTENT} = ?`;
+    params.push(row.intent);
+  }
+  if (converting) {
+    where += " AND state = 'backlog' AND due_at IS NULL AND calendar_uid IS NULL";
+  }
+  const statements = [
+    env.DB.prepare(`UPDATE items SET ${sets.join(", ")} WHERE ${where}`).bind(...params),
+  ];
+  if (changed.length) {
+    statements.push(
+      eventInsert(
+        env,
+        {
+          id: newId(),
+          item_id: id,
+          type: "edited",
+          actor: user.email,
+          at: now,
+          payload: { changed },
+        },
+        "afterUpdate",
+      ),
+    );
+  }
+  if (converting) {
+    statements.push(
+      eventInsert(
+        env,
+        {
+          id: newId(),
+          item_id: id,
+          type: "intent_changed",
+          actor: user.email,
+          at: now,
+          payload: { intent: body.intent },
+        },
+        "afterUpdate",
+      ),
+    );
+  }
+  const [write] = await env.DB.batch(statements);
+  if (!write?.meta.changes)
+    throw invalidTransition("This item changed. Reload it before trying again.");
 
-  const updated = await env.DB.prepare("SELECT * FROM items WHERE id = ?")
-    .bind(id)
-    .first<ItemRow>();
+  const updated = await getItemRow(env, id);
   if (!updated) throw notFound();
   let item = mapItem(updated);
 

@@ -11,9 +11,10 @@ export function Help() {
       <section>
         <h2>The idea</h2>
         <p>
-          Everything starts in the <strong>Backlog</strong>. Choose what to work on by adding it to{" "}
-          <strong>Now</strong>. Now holds up to five things per person by default. It can also be
-          empty. Open it, take a look and leave without having to make a decision.
+          Everything starts in the <strong>Backlog</strong>, as a task or an idea. Choose what to
+          work on by adding a task to <strong>Now</strong>. Now holds up to five things per person
+          by default. It can also be empty. Open it, take a look and leave without having to make a
+          decision.
         </p>
         <p>
           The rules below are enforced by the server, not by this screen. If a button refuses to do
@@ -131,6 +132,8 @@ export function Help() {
           for later, <strong>add it to Now</strong>, turn it into a <strong>look</strong>,{" "}
           <strong>split</strong> it, or <strong>drop</strong> it. Keeping it is recorded and the
           item will not come back for a week. Due and overdue dates stay visible while you decide.
+          Ideas skip automatic reviews. If you choose <strong>Bring back</strong>, the idea returns
+          to Check-ins on that day and counts toward the digest until you decide.
         </p>
         <p>
           <strong>Bring back</strong> lets you choose a day for a backlog item to return to Review's
@@ -145,6 +148,11 @@ export function Help() {
         <p>
           A due date appears on the item and lets you sort the backlog. It does not put anything on
           the shared calendar on its own.
+        </p>
+        <p>
+          An idea has no due date and cannot go on the calendar. Turn it into a task first; adding
+          it to Now does that too. A backlog task with no date and no calendar event can be turned
+          back into an idea.
         </p>
         <p>
           The calendar is for the few things the whole household needs to see at a time. Open an
@@ -184,19 +192,22 @@ export function Help() {
         <h2>Adding things quickly</h2>
         <p>
           Use <strong>Capture</strong> in the Now header or the <Link to="/add">Add</Link> screen.
-          Write the title on the first line and keep writing if you want to add a note. Unfinished
-          captures stay on this device for your account until you save or discard them. On Android,
-          install this app from the browser menu and it shows up as a share target. On iPhone, the
-          Tasks shortcut does the same from the share sheet or Siri.
+          Write the title on the first line and keep writing if you want to add a note. Open{" "}
+          <strong>Details</strong> and tick <strong>Just an idea</strong> to save a possibility. In
+          Backlog, choose <strong>Ideas</strong> to search titles and notes. Unfinished captures
+          stay on this device for your account until you save or discard them. On Android, install
+          this app from the browser menu and it shows up as a share target. On iPhone, the Tasks
+          shortcut does the same from the share sheet or Siri.
         </p>
       </section>
 
       <section>
         <h2>Who sees what</h2>
         <p>
-          Items are household only unless you tick <strong>Share with Tony</strong> when adding or
-          editing one. Shared items show a "Shared" badge. Tony sees and creates only shared items,
-          and can hand them back to "Anyone" but not to a specific person.
+          Items and ideas are household only unless you tick <strong>Share with Tony</strong> when
+          adding or editing one. Ideas are shared with the household, never private. Shared items
+          show a "Shared" badge. Tony sees and creates only shared items, and can hand them back to
+          "Anyone" but not to a specific person.
         </p>
       </section>
 

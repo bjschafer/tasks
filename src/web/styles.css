@@ -401,6 +401,21 @@ button:disabled {
   min-width: 96px;
 }
 
+.item-card[data-intent="idea"]:has(.more-menu:only-child) {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.item-card[data-intent="idea"] .item-card-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-card[data-intent="idea"] .more-menu-trigger {
+  min-width: 0;
+}
+
 /* More menu */
 .more-menu {
   position: relative;

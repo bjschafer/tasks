@@ -167,7 +167,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
     setSaving(true);
     let due_at: string | null | undefined;
     if (!dueDate) {
-      due_at = null;
+      due_at = detail.intent === "idea" ? undefined : null;
     } else if (hasTime && dueTime) {
       due_at = new Date(`${dueDate}T${dueTime}`).toISOString();
     } else {
@@ -178,7 +178,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
       await patchItem(id, {
         title,
         note,
-        size: size === "" ? null : size,
+        size: detail.is_look ? undefined : size || null,
         due_at,
         scope: shared ? "all" : "household",
       });
@@ -247,6 +247,19 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
     }
   };
 
+  const handleConvert = async () => {
+    if (!detail) return;
+    setSaving(true);
+    try {
+      await patchItem(id, { intent: detail.intent === "idea" ? "task" : "idea" });
+      load();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (!detail) {
     return (
       <div className="screen">
@@ -257,6 +270,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
 
   const owner =
     detail.assignee === ANYONE ? "anyone" : detail.assignee === me.email ? "me" : "other";
+  const isIdea = detail.intent === "idea";
 
   return (
     <div className="screen">
@@ -273,7 +287,9 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         </div>
         <div>
           <dt>State</dt>
-          <dd>{STATE_LABELS[detail.state]}</dd>
+          <dd>
+            {isIdea && detail.state === "backlog" ? "Idea in Backlog" : STATE_LABELS[detail.state]}
+          </dd>
         </div>
         <div>
           <dt>Visible to</dt>
@@ -355,6 +371,25 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
           </button>
         </div>
       )}
+      {detail.state === "backlog" && (
+        <div className="detail-actions">
+          <button
+            type="button"
+            className="secondary"
+            disabled={saving || dirty}
+            onClick={() => void handleConvert()}
+          >
+            {isIdea ? "Make it a task" : "Keep as an idea"}
+          </button>
+          <p className="picker-hint">
+            {dirty
+              ? "Save your edits first."
+              : isIdea
+                ? "Only Bring back puts an idea in Review. Make it a task to set a due date, or add it to Now to convert it automatically."
+                : "Ideas skip automatic check-ins. Bring back still works."}
+          </p>
+        </div>
+      )}
       <form className="detail-form" onSubmit={handleSave}>
         <label>
           Title
@@ -366,7 +401,11 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         </label>
         <label>
           Size
-          <select value={size} onChange={(e) => setSize(e.target.value as Size | "")}>
+          <select
+            disabled={detail.is_look}
+            value={size}
+            onChange={(e) => setSize(e.target.value as Size | "")}
+          >
             <option value="">No size</option>
             {SIZES.map((s) => (
               <option key={s} value={s}>
@@ -375,44 +414,46 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
             ))}
           </select>
         </label>
-        <fieldset className="due-fields">
-          <legend>Due date</legend>
-          <label>
-            Date
-            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-          </label>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={hasTime}
-              onChange={(e) => setHasTime(e.target.checked)}
-            />
-            Add a time
-          </label>
-          {hasTime && (
+        {!isIdea && (
+          <fieldset className="due-fields">
+            <legend>Due date</legend>
             <label>
-              Time
-              <input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
+              Date
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
             </label>
-          )}
-          <div className="calendar-row">
             <label className="checkbox-row">
               <input
                 type="checkbox"
-                checked={onCalendar}
-                disabled={!canGoOnCalendar || calendarBusy}
-                onChange={toggleCalendar}
+                checked={hasTime}
+                onChange={(e) => setHasTime(e.target.checked)}
               />
-              On the household calendar
+              Add a time
             </label>
-            <p className="picker-hint">
-              {canGoOnCalendar
-                ? "Most items do not need to be here. Put it on the calendar when someone else needs to see it."
-                : "Save a date first, then this can go on the calendar."}
-            </p>
-            {calendarError && <p className="calendar-error">{calendarError}</p>}
-          </div>
-        </fieldset>
+            {hasTime && (
+              <label>
+                Time
+                <input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
+              </label>
+            )}
+            <div className="calendar-row">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={onCalendar}
+                  disabled={!canGoOnCalendar || calendarBusy}
+                  onChange={toggleCalendar}
+                />
+                On the household calendar
+              </label>
+              <p className="picker-hint">
+                {canGoOnCalendar
+                  ? "Most items do not need to be here. Put it on the calendar when someone else needs to see it."
+                  : "Save a date first, then this can go on the calendar."}
+              </p>
+              {calendarError && <p className="calendar-error">{calendarError}</p>}
+            </div>
+          </fieldset>
+        )}
         {me.role === "member" && (
           <label className="checkbox-row">
             <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />

@@ -17,6 +17,7 @@ import {
   type AppContext,
   type ItemRow,
   eventInsert,
+  getItemRow,
   getUserRow,
   isKnownEmail,
   getVisibleItemRow,
@@ -31,7 +32,7 @@ import { attachNowMeta, staleDaysForAssignee } from "./now-meta";
 import { sendPushTo } from "./push";
 
 async function reload(env: Env, id: string): Promise<Item> {
-  const row = await env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<ItemRow>();
+  const row = await getItemRow(env, id);
   if (!row) throw notFound();
   return mapItem(row);
 }
@@ -331,13 +332,16 @@ export async function promote(c: AppContext): Promise<Response> {
     .all<ItemRow>();
 
   const now = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [];
+  const payload: Record<string, unknown> = {};
 
   if (nowRows.length >= cap) {
     const swapId = body.swap_out;
     const swapRow = swapId ? nowRows.find((r) => r.id === swapId) : undefined;
 
     if (swapRow) {
-      await env.DB.batch([
+      payload.swap_out = swapId;
+      statements.push(
         env.DB.prepare("UPDATE items SET state = 'backlog', updated_at = ? WHERE id = ?").bind(
           now,
           swapRow.id,
@@ -350,18 +354,7 @@ export async function promote(c: AppContext): Promise<Response> {
           at: now,
           payload: { reason: "swapped" },
         }),
-        env.DB.prepare(
-          "UPDATE items SET state = 'now', promoted_at = ?, updated_at = ? WHERE id = ?",
-        ).bind(now, now, id),
-        eventInsert(env, {
-          id: newId(),
-          item_id: id,
-          type: "promoted",
-          actor: user.email,
-          at: now,
-          payload: { swap_out: swapId },
-        }),
-      ]);
+      );
     } else {
       await eventInsert(env, {
         id: newId(),
@@ -375,21 +368,34 @@ export async function promote(c: AppContext): Promise<Response> {
         now: nowRows.map(mapItem),
       });
     }
-  } else {
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE items SET state = 'now', promoted_at = ?, updated_at = ? WHERE id = ?",
-      ).bind(now, now, id),
-      eventInsert(env, {
+  }
+
+  statements.push(
+    env.DB.prepare(
+      "UPDATE items SET state = 'now', promoted_at = ?, updated_at = ? WHERE id = ?",
+    ).bind(now, now, id),
+    eventInsert(
+      env,
+      {
         id: newId(),
         item_id: id,
-        type: "promoted",
+        type: "intent_changed",
         actor: user.email,
         at: now,
-        payload: {},
-      }),
-    ]);
-  }
+        payload: { intent: "task" },
+      },
+      "ifIdea",
+    ),
+    eventInsert(env, {
+      id: newId(),
+      item_id: id,
+      type: "promoted",
+      actor: user.email,
+      at: now,
+      payload,
+    }),
+  );
+  await env.DB.batch(statements);
 
   const item = await reload(env, id);
   const { results: nowAfter } = await env.DB.prepare(

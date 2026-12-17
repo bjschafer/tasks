@@ -5,6 +5,7 @@
 
 export type Role = "member" | "guest";
 export type ItemState = "backlog" | "now" | "done" | "dropped";
+export type ItemIntent = "task" | "idea";
 export type Scope = "household" | "all";
 export type Size = "15m" | "1h" | "half_day" | "multi_day";
 export const SIZES: readonly Size[] = ["15m", "1h", "half_day", "multi_day"];
@@ -48,6 +49,8 @@ export interface Item {
   title: string;
   note: string;
   state: ItemState;
+  /** Older responses without an intent describe ordinary tasks. */
+  intent?: ItemIntent;
   assignee: string;
   scope: Scope;
   is_look: boolean;
@@ -85,6 +88,7 @@ export interface Item {
 
 export type EventType =
   | "created"
+  | "intent_changed"
   | "edited"
   | "claimed"
   | "reassigned"
@@ -130,6 +134,7 @@ export type CreateSource = "web" | "shortcut" | "share" | "spawn" | "split" | "r
 
 export interface CreateItemBody {
   title: string;
+  intent?: ItemIntent;
   note?: string;
   assignee?: string;
   scope?: Scope;
@@ -143,6 +148,7 @@ export interface CreateItemBody {
 }
 
 export interface PatchItemBody {
+  intent?: ItemIntent;
   title?: string;
   note?: string;
   scope?: Scope;
