@@ -1,22 +1,18 @@
-/* Dark, calm, high-contrast. System font stack only, no external fonts. */
-
 :root {
-  --bg: #1c1917;
-  --surface: #292524;
-  --surface-raised: #33302e;
-  --border: #44403c;
-  --text: #f5f5f4;
-  --text-dim: #a8a29e;
-  --accent: #38bdf8;
-  --accent-text: #04222e;
-  --danger: #f87171;
-  --danger-text: #2c0b0b;
-  --look-badge: #a78bfa;
-  --look-badge-text: #1e1b2e;
-  --anyone: #fbbf24;
-  --anyone-text: #2a1d00;
-  --radius: 12px;
+  --bg: #1c201c;
+  --surface: #242924;
+  --surface-raised: #313831;
+  --border: #414941;
+  --text: #eef0e8;
+  --text-dim: #b2baad;
+  --accent: #b5cfad;
+  --accent-text: #1c2b1d;
+  --tint: #2b382c;
+  --danger: #ffaaa0;
+  --heading-font: Georgia, "Times New Roman", serif;
+  --radius: 6px;
   --tap-min: 44px;
+  --column: 680px;
   --wide-column: 1180px;
   --nav-height: 52px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -24,24 +20,21 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   color-scheme: dark;
+  accent-color: var(--accent);
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #fafaf9;
-    --surface: #ffffff;
-    --surface-raised: #f0efed;
-    --border: #d6d3d1;
-    --text: #1c1917;
-    --text-dim: #57534e;
-    --accent: #0369a1;
+    --bg: #f7f7ef;
+    --surface: #fffef8;
+    --surface-raised: #eeefe5;
+    --border: #d4d8cb;
+    --text: #242b23;
+    --text-dim: #586254;
+    --accent: #345c3c;
     --accent-text: #ffffff;
-    --danger: #b91c1c;
-    --danger-text: #ffffff;
-    --look-badge: #6d28d9;
-    --look-badge-text: #ffffff;
-    --anyone: #b45309;
-    --anyone-text: #ffffff;
+    --tint: #e5ecde;
+    --danger: #a13429;
     color-scheme: light;
   }
 }
@@ -88,6 +81,25 @@ h2 {
   margin: 0 0 0.5em;
 }
 
+h1 {
+  font-family: var(--heading-font);
+  font-size: clamp(2rem, 1.75rem + 1vw, 2.625rem);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chip:focus-visible,
+.nav-link:focus-visible {
+  outline-offset: -3px;
+}
+
 .app-main {
   flex: 1;
   padding-bottom: calc(72px + var(--safe-bottom));
@@ -95,17 +107,23 @@ h2 {
 }
 
 .screen {
-  padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right)) 16px
+  padding: calc(24px + var(--safe-top)) calc(16px + var(--safe-right)) 24px
     calc(16px + var(--safe-left));
-  max-width: 640px;
+  max-width: var(--column);
   margin: 0 auto;
+  container-type: inline-size;
 }
 
 .screen-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.screen-header h1 {
+  margin: 0;
 }
 
 .now-header-actions {
@@ -115,10 +133,8 @@ h2 {
 }
 
 .cap-badge {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 12px;
+  color: var(--text-dim);
+  font-size: 0.875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -139,8 +155,12 @@ h2 {
 
 .empty-state {
   color: var(--text-dim);
-  text-align: center;
-  padding: 32px 16px;
+  margin: 0;
+  padding: 24px 0;
+}
+
+.empty-state > p:first-child {
+  margin-top: 0;
 }
 
 .full-screen-message {
@@ -165,11 +185,7 @@ button {
   font-weight: 500;
 }
 
-/* The accent fill is the default for a button, and everything quieter opts
-   out by name. Add new quiet variants to this list. */
-button:not(.secondary):not(.danger):not(.chip):not(.picker-cancel):not(.nav-link):not(
-    .back-link
-  ):not(.more-menu-item) {
+button:where(:not(.secondary, .danger, .chip, .picker-cancel, .back-link, .more-menu-item)) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
@@ -185,220 +201,134 @@ button.danger {
   color: var(--danger);
 }
 
+@media (hover: hover) {
+  button:not(:disabled):hover {
+    filter: brightness(0.96);
+  }
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
-/* Item list */
-.item-list {
+/* Lists share divider lines. Focus and selection mark an active row, not an owner. */
+.item-list,
+.notification-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
 }
 
-/* Every row inside a card is spaced by this one gap, so nothing adds its own
-   margin on top of it. The ownership stripe is an inset shadow rather than a
-   fat left border: a border would round with the corner and shove the text
-   right on striped cards only. */
+.item-card,
+.notification-row {
+  border-bottom: 1px solid var(--border);
+}
+
+.item-card:first-child,
+.notification-row:first-child {
+  border-top: 1px solid var(--border);
+}
+
 .item-card {
-  --card-stripe: 0 0 0 0 transparent;
-  --card-ring: 0 0 0 0 transparent;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--card-stripe), var(--card-ring);
-  padding: 12px 14px 12px 16px;
+  padding: 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
-/* The title is the way into an item, so it gets a real tap target. The
-   padding is symmetric and cancelled by an equal negative margin, so the
-   hit area grows around the text instead of hanging below it. */
+.item-card-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .item-title {
   display: flex;
   align-items: center;
-  font-size: 1.05em;
+  min-height: var(--tap-min);
+  padding: 8px 0;
+  font-size: 1.0625rem;
   font-weight: 600;
   text-decoration: none;
   color: var(--text);
-  padding: 10px 0;
-  margin: -10px 0;
-  min-height: var(--tap-min);
 }
 
-/* Badges first, then the plain facts, so the row reads as one run of pills
-   followed by one run of text rather than alternating between the two. */
+.item-title:hover,
+.item-card.selected .item-title {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.item-card:is(.selected, .focus) {
+  background: var(--tint);
+}
+
 .item-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
+  gap: 2px 12px;
   color: var(--text-dim);
-  font-size: 0.875em;
+  font-size: 0.8125rem;
 }
 
-.item-facts {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.item-facts > * + *::before {
-  content: "·";
-  margin-right: 6px;
-  opacity: 0.55;
-}
-
-/* One height for every badge, whether it is filled, outlined or carries a
-   dot, so the meta row does not shuffle as flags come and go. */
-.badge {
-  display: inline-flex;
-  align-items: center;
-  background: var(--surface-raised);
-  border: 1px solid transparent;
-  border-radius: 999px;
-  padding: 2px 10px;
-  line-height: 1.35;
+.item-owner {
   font-weight: 600;
 }
 
-.badge-look {
-  background: var(--look-badge);
-  color: var(--look-badge-text);
-}
-
-.badge-anyone {
-  background: var(--anyone);
-  color: var(--anyone-text);
-}
-
-/* Who owns the item, always first in the meta row and always in the same
-   shape, so a mixed list can be scanned down one column. The dot repeats
-   the card's ownership colour at badge size. */
-.badge-owner {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.badge-owner::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentcolor;
-}
-
-.badge-owner.owner-me {
-  background: none;
-  border: 1px solid var(--accent);
-  color: var(--accent);
-}
-
-.badge-owner.owner-anyone {
-  background: var(--anyone);
-  color: var(--anyone-text);
-}
-
-.badge-owner.owner-other {
-  color: var(--text);
-}
-
-/* Done is the ordinary outcome on this screen, so it stays quiet; dropped is
-   the one worth spotting. */
-.badge-done {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-}
-
-.badge-dropped {
-  background: var(--surface-raised);
-  border: 1px solid var(--text-dim);
-  color: var(--text);
-}
-
-/* Due dates stay quiet until they matter, so the colour still means something
-   when something is actually late. */
-.badge-due {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  font-weight: 500;
-}
-
+.badge-look,
 .badge-due.soon {
-  border-color: var(--text-dim);
   color: var(--text);
 }
 
 .badge-due.overdue {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--danger-text);
-}
-
-/* Rare by design (R9), so it can afford to be the one outlined badge that
-   uses the accent. */
-.badge-calendar {
-  background: none;
-  border: 1px solid var(--accent);
-  color: var(--accent);
-  font-weight: 500;
-}
-
-/* Ownership at a glance: mine is striped in the accent, unclaimed is amber
-   and dashed. Both use the same stripe, so only the colour differs. */
-.item-card.assignee-me {
-  --card-stripe: inset 4px 0 0 var(--accent);
-}
-
-.item-card.assignee-anyone {
-  --card-stripe: inset 4px 0 0 var(--anyone);
-  border-style: dashed;
-  border-color: var(--anyone);
-}
-
-/* The row whose detail is open in the pane beside it. */
-.item-card.selected {
-  border-color: var(--accent);
-  --card-ring: 0 0 0 1px var(--accent);
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .item-found {
-  margin: 0;
+  margin: 8px 0 0;
   font-size: 0.875em;
   color: var(--text-dim);
 }
 
 .look-rule {
-  margin: 0;
+  margin: 8px 0 0;
   font-size: 0.875em;
   color: var(--text-dim);
   font-style: italic;
 }
 
-/* Actions sit at their natural width. They used to grow to fill the row,
-   which made whichever button wrapped last, usually Drop, the widest control
-   on the card. */
 .item-card-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
   align-items: center;
 }
 
 .item-card-actions > button,
-.item-card-actions .more-menu-trigger {
-  flex: 0 0 auto;
-  min-width: 96px;
+.item-card-actions .more-menu-trigger,
+.look-timer > button {
+  font-size: 0.875rem;
+  padding-inline: 10px;
+}
+
+.item-card-actions > button.secondary,
+.item-card-actions .more-menu-trigger,
+.look-timer > button.secondary {
+  background: transparent;
+  border-color: transparent;
+}
+
+.item-card:not(.focus) :is(.item-card-actions, .look-timer) > button:not(.secondary) {
+  background: var(--surface-raised);
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.item-card-actions > button.secondary:hover,
+.item-card-actions .more-menu-trigger:is(:hover, [aria-expanded="true"]),
+.look-timer > button.secondary:hover {
+  background: var(--surface-raised);
 }
 
 .item-card[data-intent="idea"]:has(.more-menu:only-child) {
@@ -407,13 +337,16 @@ button:disabled {
   justify-content: space-between;
 }
 
-.item-card[data-intent="idea"] .item-card-main {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
+@container (min-width: 560px) {
+  .item-card:has(.more-menu) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
 
-.item-card[data-intent="idea"] .more-menu-trigger {
-  min-width: 0;
+  .item-card:has(.more-menu) .item-card-actions {
+    flex-shrink: 0;
+  }
 }
 
 /* More menu */
@@ -448,7 +381,7 @@ button:disabled {
   flex-direction: column;
   padding: 6px;
   gap: 2px;
-  background: var(--surface-raised);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
@@ -464,7 +397,7 @@ button:disabled {
 }
 
 .more-menu-item:hover {
-  background: var(--surface);
+  background: var(--surface-raised);
 }
 
 .more-menu-item.danger {
@@ -505,17 +438,18 @@ button:disabled {
 
 .chip {
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius);
   padding: 6px 14px;
   min-height: var(--tap-min);
-  background: var(--surface);
+  background: transparent;
   font-size: 0.875em;
 }
 
 .chip.active {
-  background: var(--accent);
+  background: var(--tint);
   border-color: var(--accent);
-  color: var(--accent-text);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* Capture */
@@ -586,6 +520,7 @@ button:disabled {
 
 .add-form input {
   flex: 1;
+  min-width: 0;
   min-height: var(--tap-min);
   padding: 8px 12px;
   border-radius: var(--radius);
@@ -818,30 +753,6 @@ textarea {
   font-weight: 600;
 }
 
-/* Same ownership colour as the list rows, so the two read as one idea. */
-.owner-value {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.owner-value::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-dim);
-  flex: 0 0 auto;
-}
-
-.owner-value.owner-me::before {
-  background: var(--accent);
-}
-
-.owner-value.owner-anyone::before {
-  background: var(--anyone);
-}
-
 /* Timeline */
 .timeline ul {
   list-style: none;
@@ -937,26 +848,34 @@ dialog.picker-dialog::backdrop {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 24px 20px;
-  margin-bottom: 20px;
-  min-height: 30vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 12px;
-  text-align: center;
+  padding: clamp(16px, 4vw, 28px);
+  margin-bottom: 16px;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.review-card h2 {
+  margin: 0;
+  font-family: var(--heading-font);
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.review-card p {
+  margin: 0;
 }
 
 .review-mode-row {
   margin-bottom: 8px;
 }
 
-.review-mode-row a.chip {
+.review-mode-row a:where(.chip) {
   /* Links do not get a button's native content centering. Make their
      44px tap target center its label just like the Mine / Anyone buttons. */
   display: inline-flex;
   align-items: center;
-  color: var(--text);
+  color: inherit;
   text-decoration: none;
 }
 
@@ -971,21 +890,16 @@ dialog.picker-dialog::backdrop {
 }
 
 .review-due {
-  align-self: center;
-  margin: 0;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  color: var(--text-dim);
   font-size: 0.875em;
   font-weight: 600;
 }
 
 .review-due.soon {
-  border-color: var(--anyone);
+  color: var(--text);
 }
 
 .review-due.overdue {
-  border-color: var(--danger);
   color: var(--danger);
 }
 
@@ -996,19 +910,20 @@ dialog.picker-dialog::backdrop {
 }
 
 .review-secondary {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-
-.review-actions button {
-  min-height: 56px;
-  font-size: 1.05em;
-  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .review-primary {
-  font-weight: 700;
+  align-self: flex-start;
+  font-weight: 600;
+}
+
+.review-actions > .danger {
+  align-self: flex-start;
+  background: transparent;
+  border-color: transparent;
 }
 
 .review-break {
@@ -1070,28 +985,27 @@ dialog.picker-dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px 4px;
+  padding: 12px 3px;
   min-height: var(--tap-min);
   color: var(--text-dim);
   text-decoration: none;
   font-weight: 500;
-  font-size: 0.9em;
+  font-size: 0.8125rem;
   border-radius: 0;
   border: none;
   background: none;
 }
 
-/* Colour alone would not say which tab you are on, so the active one also
-   carries a bar and heavier text. */
 .nav-link.active {
-  color: var(--accent);
+  color: var(--text);
   font-weight: 700;
-  box-shadow: inset 0 3px 0 var(--accent);
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 
-/* The unread count on the Inbox tab. Amber like the "anyone" badge would be
-   confusing next to owner colour, so it gets the danger colour instead: an
-   unread count is always worth a look. */
+.nav-link:has(.nav-badge) {
+  flex-grow: 1.35;
+}
+
 .nav-badge {
   display: inline-flex;
   align-items: center;
@@ -1099,17 +1013,17 @@ dialog.picker-dialog::backdrop {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  margin-left: 4px;
+  margin-left: 3px;
   border-radius: 999px;
-  background: var(--danger);
-  color: var(--danger-text);
+  background: var(--tint);
+  color: var(--accent);
   font-size: 0.7em;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .nav-help {
-  flex: 0 0 52px;
+  flex: 0 0 var(--tap-min);
   font-size: 1.1em;
 }
 
@@ -1128,8 +1042,12 @@ dialog.picker-dialog::backdrop {
     padding-bottom: 0;
   }
 
+  .screen {
+    padding-top: 36px;
+  }
+
   .nav-inner {
-    max-width: 640px;
+    max-width: var(--column);
     margin: 0 auto;
     padding: 0 8px;
     gap: 4px;
@@ -1139,9 +1057,12 @@ dialog.picker-dialog::backdrop {
     max-width: var(--wide-column);
   }
 
-  .nav-link {
+  .nav-link,
+  .nav-link:has(.nav-badge) {
     flex: 0 0 auto;
-    padding: 14px 12px;
+    padding: 10px 10px;
+    min-height: calc(var(--nav-height) - 1px);
+    font-size: 0.875rem;
     border-bottom: 2px solid transparent;
   }
 
@@ -1296,26 +1217,8 @@ dialog.picker-dialog::backdrop {
   margin: 0 0 16px;
 }
 
-.notification-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.notification-row {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-/* Unread carries the same accent stripe as "mine" on the item cards, so the
-   two ideas read the same way across the app, inset for the same reason. */
 .notification-row.unread {
-  box-shadow: inset 4px 0 0 var(--accent);
-  background: var(--surface-raised);
+  background: var(--tint);
 }
 
 .notification-link {
@@ -1323,7 +1226,7 @@ dialog.picker-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px 12px 16px;
+  padding: 12px;
   min-height: var(--tap-min);
   text-decoration: none;
   color: var(--text);
@@ -1331,19 +1234,31 @@ dialog.picker-dialog::backdrop {
 
 .notification-text {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-/* The item title, set apart so it does not read as part of the sentence
-   around it. Unread is carried by the stripe and background above, not by
-   weight, which would flatten this distinction on the rows that matter. */
+.notification-link:hover .notification-item {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 .notification-item {
   font-weight: 600;
 }
 
-.notification-time {
+.notification-meta {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
   color: var(--text-dim);
-  font-size: 0.8em;
+  font-size: 0.8125rem;
   white-space: nowrap;
+}
+
+.notification-unread {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* ---- Patterns ---- */
@@ -1494,6 +1409,7 @@ dialog.picker-dialog::backdrop {
 
 .attention a {
   overflow-wrap: anywhere;
+  color: var(--text);
   text-decoration: none;
 }
 
@@ -1518,29 +1434,13 @@ dialog.picker-dialog::backdrop {
 }
 
 /* Now: focus and Look timer */
-.badge-focus {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
-/* Thicker than the ordinary "mine" stripe, and raised off the surface, so
-   the one thing being worked on reads as ahead of the rest of the list. */
-.item-card.focus {
-  --card-stripe: inset 6px 0 0 var(--accent);
-  background: var(--surface-raised);
-}
-
 .now-section-heading {
-  margin: 4px 0 8px;
+  margin: 24px 0 10px;
   font-size: 0.75em;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-dim);
-}
-
-.now-section-heading:not(:first-child) {
-  margin-top: 18px;
 }
 
 .now-others-toggle {
@@ -1556,18 +1456,12 @@ dialog.picker-dialog::backdrop {
   margin-top: 12px;
 }
 
-/* Sits directly above the card's own actions, so it uses the same gap and
-   the same button width; otherwise the look's Start button reads as a
-   second, wider action row. */
 .look-timer {
+  margin-top: 8px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-
-.look-timer > button:not(.secondary) {
-  min-width: 96px;
 }
 
 .look-timer-countdown {
@@ -1590,10 +1484,9 @@ dialog.picker-dialog::backdrop {
 /* ---- Review of Now items, repeat, digest ---- */
 
 .review-caption {
-  text-align: center;
   color: var(--text-dim);
   font-size: 0.9em;
-  margin: -8px 0 0;
+  margin: 0 0 12px;
 }
 
 .digest-control {

@@ -92,7 +92,7 @@ test("a stale half-day pick shows the deadline on Now and check-in status in det
   const requests = await visit(page, [task]);
   await expect(page.getByRole("heading", { name: "I chose to work on", level: 2 })).toBeVisible();
   const card = page.locator(".item-card");
-  await expect(card.locator(".item-size")).toHaveText("Half day");
+  await expect(card.getByText("Half day", { exact: true })).toBeVisible();
   await expect(card.locator(".badge-due")).toHaveText(/^Due \S+/);
   await expect(card.getByRole("button", { name: "Work on this" })).toBeVisible();
   await expectNoAgeOrStale(card);
@@ -182,7 +182,7 @@ test("a full Now hides capacity at home and shows it in the swap dialog", async 
   await page.getByRole("link", { name: "Backlog", exact: true }).click();
   const card = page.locator(".item-card", { hasText: candidate.title });
   await expect(card.locator(".badge-due")).toHaveText(/^Due \S+/);
-  await expect(card.locator(".item-size")).toHaveText("1 hour");
+  await expect(card.getByText("1 hour", { exact: true })).toBeVisible();
   await expectNoAgeOrStale(card);
   expect(requests).toEqual([]);
 

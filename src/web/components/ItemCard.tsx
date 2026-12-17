@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { Item } from "../../shared/api";
-import { ANYONE } from "../../shared/api";
 import { dueLabel, relativeTime, sizeLabel } from "../format";
 import { useApp } from "../App";
 import { Link } from "../router";
@@ -18,15 +17,12 @@ interface Props {
 
 export function ItemCard({ item, actions, selected, focused, extra }: Props) {
   const { me, personName } = useApp();
-  const owner = item.assignee === ANYONE ? "anyone" : item.assignee === me.email ? "me" : "other";
+  const owner = item.assignee === me.email ? "Mine" : personName(item.assignee);
   const finished = item.state === "done" || item.state === "dropped";
   const due = item.due_at && !finished ? dueLabel(item.due_at) : null;
-  const ownerLabel = owner === "me" ? "Mine" : personName(item.assignee);
   return (
     <li
-      className={`item-card assignee-${owner}${selected ? " selected" : ""}${
-        focused ? " focus" : ""
-      }`}
+      className={`item-card${selected ? " selected" : ""}${focused ? " focus" : ""}`}
       data-intent={item.intent}
       aria-current={selected ? "true" : undefined}
     >
@@ -35,32 +31,23 @@ export function ItemCard({ item, actions, selected, focused, extra }: Props) {
           {item.title}
         </Link>
         <div className="item-meta">
-          {focused && <span className="badge badge-focus">Doing</span>}
-          <span className={`badge badge-owner owner-${owner}`}>{ownerLabel}</span>
-          {item.state === "done" && <span className="badge badge-done">Done</span>}
-          {item.state === "dropped" && <span className="badge badge-dropped">Dropped</span>}
-          {item.is_look && <span className="badge badge-look">Look</span>}
-          {item.intent === "idea" && <span className="badge">Idea</span>}
+          <span className="item-owner">{owner}</span>
+          {(item.intent !== "idea" || item.size) && <span>{sizeLabel(item.size)}</span>}
+          {item.is_look && <span className="badge-look">Look</span>}
+          {item.intent === "idea" && <span>Idea</span>}
+          {me.role === "member" && item.scope === "all" && <span>Shared</span>}
+          {item.calendar_uid && <span>Calendar</span>}
           {due && (
-            <span
-              className={`badge badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}
-            >
+            <span className={`badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}>
               {due.text}
             </span>
           )}
-          {item.calendar_uid && <span className="badge badge-calendar">Calendar</span>}
-          {me.role === "member" && item.scope === "all" && <span className="badge">Shared</span>}
-          <span className="item-facts">
-            {(item.intent !== "idea" || item.size) && (
-              <span className="item-size">{sizeLabel(item.size)}</span>
-            )}
-            {finished && (
-              <span className="item-age">
-                {item.state === "done" ? "Completed" : "Dropped"}{" "}
-                {relativeTime(item.completed_at ?? item.updated_at)}
-              </span>
-            )}
-          </span>
+          {finished && (
+            <span>
+              {item.state === "done" ? "Completed" : "Dropped"}{" "}
+              {relativeTime(item.completed_at ?? item.updated_at)}
+            </span>
+          )}
         </div>
         {item.is_look && !finished && !item.started_at && (
           <p className="look-rule">15 minutes, then write down what you found.</p>

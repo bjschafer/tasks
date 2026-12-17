@@ -236,7 +236,10 @@ function NotificationLine({
         <span className="notification-text">
           {lead} <span className="notification-item">{title}</span>
         </span>
-        <span className="notification-time">{relativeTime(n.event.at)}</span>
+        <span className="notification-meta">
+          {unread && <span className="notification-unread">New</span>}
+          <span>{relativeTime(n.event.at)}</span>
+        </span>
       </Link>
     </li>
   );

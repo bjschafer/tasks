@@ -8,7 +8,7 @@ import type {
   Size,
   SpawnInput,
 } from "../../shared/api";
-import { ANYONE, SIZES } from "../../shared/api";
+import { SIZES } from "../../shared/api";
 import { useApp } from "../App";
 import {
   ApiRequestError,
@@ -268,8 +268,6 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
     );
   }
 
-  const owner =
-    detail.assignee === ANYONE ? "anyone" : detail.assignee === me.email ? "me" : "other";
   const isIdea = detail.intent === "idea";
 
   return (
@@ -283,7 +281,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
       <dl className="detail-summary">
         <div>
           <dt>Assigned to</dt>
-          <dd className={`owner-value owner-${owner}`}>{personName(detail.assignee)}</dd>
+          <dd>{personName(detail.assignee)}</dd>
         </div>
         <div>
           <dt>State</dt>
