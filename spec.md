@@ -386,18 +386,20 @@ One PWA served by the Worker. Prefs from `/me` drive layout.
 5. **Patterns** — renders `/stats` in plain language: the counts, median time in Now, cap hit rate, demote reasons as a bar list, look conversion, backlog age; 7 and 30 day windows. Text and CSS bars, no chart library. This is the only place the event log is read back, and the reason it is kept.
 6. **Add**, **Help**, and the item detail. Add starts with one free-text capture field: its first nonblank line is the title and its remaining lines are the note. Size, due date and extra note controls are collapsed under Details. Expanded capture offers **Just an idea** for a title alone, with no date, size, or schedule required; ideas appear under the **Ideas** filter in Backlog. Item detail shows an idea's kind and offers conversion only in Backlog: an undated task can be kept as an idea, and an idea can be made a task before it takes a date. Successful capture clears the form in place and confirms it briefly so another thought can be entered; Add links directly back to Now. Now has the same capture form behind a small Capture control, without changing the focused item. An unfinished capture and its details are stored in browser local storage under the signed-in email until a confirmed creation or explicit discard. A new Web Share Target payload cannot overwrite a stored draft without an explicit append, replace, or keep choice. This storage is draft restoration only, not an offline submission queue.
 
-**Help me pick something** (`/pick`) is available on empty Now and in Backlog.
+**Pick** (`/pick`) is a tab, and **Help me pick something** links to it from empty Now and Backlog.
 Backlog has All, Tasks and Ideas filters; the picker starts with the whole
 backlog regardless of those filters. Offer up to three random choices without ranking, counts or automatic
 commitments. Show notes on demand. Show unseen choices before repeating, with
 a fresh shuffle available at the end. Never mind leaves without a decision.
 Only **Add to Now** starts the usual size and swap flow. Success opens Now.
 
-**Pick for my situation** optionally narrows the draw. Only **Find matches**
+The picker always shows a situation field above the draw, with quick
+situations (Cat on my lap, Desk, Printlab, Woodshop) that
+check immediately when tapped. Only a quick situation or **Find matches**
 sends the situation and each backlog item's title, note excerpt, size and Look
 status to Workers AI. Ask whether the activity as written fits, not whether
 it matters. Draw randomly from the matches, not by confidence. Never save
-the situation, tag items or record activity. Change checks a new situation;
+the situation, tag items or record activity. A new check replaces the matches;
 Clear restores the whole pool. Shuffling and polling never call AI. The Worker
 adds a fixed description of places at home, so the garage woodshop and the
 printlab are not interchangeable.
@@ -460,7 +462,7 @@ Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secr
 - Now renders the dates summary above commitments, compact during Focus, with up to two items per group and an expand control that explains the scope; arrived returns are separate under **You asked to see this again**. A fresh successful response with no due items shows **No Tasks due in the next 24 hours or overdue.**; failure or unavailability shows **Couldn’t check dates · Retry** with Retry, and loading, offline or stale data is never treated as an all-clear. Check-ins via Review are unchanged, and the app reads and writes no calendar.
 - Now shows **I chose to work on** above its items when nothing is focused, **Nothing picked.** when Now is empty, and an accessible **Now settings** button without a capacity count; numeric capacity appears only in the swap dialog when Now is full. Capture stays in the Now header. Opening and leaving Now with empty, focused, or full lists writes no work or review events, and Now polls no review endpoints.
 - Opening the picker, inspecting an item, shuffling and leaving write nothing and never call Review. Small backlogs show only available items; a failed fetch offers retry instead of an empty state. Polls update items without reshuffling. Ideas and tasks both use normal promotion.
-- Situation matching includes both tasks and ideas, never items outside Backlog. Empty matches are distinct from failures and never padded with unrelated picks. A failed check allows retry or cancel. Leaving forgets the situation.
+- Situation matching includes both tasks and ideas, never items outside Backlog. Empty matches are distinct from failures and never padded with unrelated picks. A failed check allows retry and leaves the whole draw usable. Leaving forgets the situation.
 - Now and Backlog cards omit elapsed age, stale badges and last activity while keeping due labels, Look timing and size. Done and item detail retain history. Check-in status and last activity remain visible in stale Now item detail and Check-ins; Patterns retains its age and duration metrics.
 - **Leave focus** clears `prefs.focus_item` without changing the item or writing an item event, while **Put aside** remains a separate demotion requiring a reason. Focused Now shows the Doing slot with other items collapsed; switching focus does not demote.
 - `POST /start` on an ordinary task or Look in Now sets `started_at` on `view=now`; on a backlog item it returns `invalid_transition`. Starting an ordinary task focuses it, while returning to it, reloading, polling, or revealing other Now items does not write another `started` event. Starting a Look also focuses it without adding a second Start control or resetting its timer except through explicit Restart.

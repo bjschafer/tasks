@@ -4,6 +4,7 @@ import { Link, useRouter } from "../router";
 const LINKS: { to: string; label: string; matches: string[] }[] = [
   { to: "/", label: "Now", matches: ["now"] },
   { to: "/backlog", label: "Backlog", matches: ["backlog", "item"] },
+  { to: "/pick", label: "Pick", matches: ["pick"] },
   { to: "/review", label: "Review", matches: ["review"] },
   { to: "/add", label: "Add", matches: ["add"] },
   { to: "/done", label: "Done", matches: ["done"] },

@@ -49,7 +49,7 @@ export function useApp(): AppContextValue {
 const TITLES: Record<Route["name"], string> = {
   now: "Now",
   backlog: "Backlog",
-  pick: "Help me pick something",
+  pick: "Pick",
   review: "Review",
   done: "Done",
   patterns: "Patterns",

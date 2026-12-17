@@ -25,17 +25,17 @@ export function Help() {
       <section>
         <h2>Choosing something</h2>
         <p>
-          Try <Link to="/pick">Help me pick something</Link> from an empty Now or from Backlog. It
-          draws up to three things at random from all your tasks and ideas in Backlog. Open one to
-          read your notes, shuffle, or leave. None of that counts as a review. Choose{" "}
-          <strong>Add to Now</strong> when something sounds good.
+          Open <Link to="/pick">Pick</Link> from the tab bar. It draws up to three things at random
+          from all your tasks and ideas in Backlog. Open one to read your notes, shuffle, or leave.
+          None of that counts as a review. Choose <strong>Add to Now</strong> when something sounds
+          good.
         </p>
         <p>
-          Choose <strong>Pick for my situation</strong> to describe what you can do right now. For
-          example, “I’ve got my phone and ten quiet minutes.” Only <strong>Find matches</strong>{" "}
-          sends your situation and backlog details (titles, note excerpts, sizes and Looks) to
-          Workers AI. It checks what might fit, not what’s important. Shuffling those matches stays
-          on this device. Leaving forgets the situation.
+          To narrow it down, tap a quick situation like <strong>Cat on my lap</strong>, or describe
+          your own, such as “I’ve got my phone and ten quiet minutes,” and choose{" "}
+          <strong>Find matches</strong>. Only those send your situation and backlog details (titles,
+          note excerpts, sizes and Looks) to Workers AI. It checks what might fit, not what’s
+          important. Shuffling those matches stays on this device. Leaving forgets the situation.
         </p>
       </section>
 

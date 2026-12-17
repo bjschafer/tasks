@@ -620,7 +620,7 @@ button.pick-more {
 
 .pick-screen {
   max-width: 560px;
-  padding-top: calc(var(--safe-top) + clamp(28px, 8vh, 80px));
+  padding-top: calc(var(--safe-top) + clamp(16px, 3vh, 28px));
   text-align: center;
 }
 
@@ -649,19 +649,48 @@ button.pick-text:hover {
 }
 
 .pick-form {
-  margin: 18px auto 8px;
-  max-width: 420px;
+  margin: 18px auto 4px;
+  max-width: 460px;
 }
 
-.pick-form textarea {
-  display: block;
+.pick-form > label {
+  text-align: left;
+}
+
+.pick-situation {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pick-situation input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick-quick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
   margin-top: 8px;
-  width: 100%;
+}
+
+.pick-quick .chip {
+  border-color: var(--border);
+  border-radius: 22px;
+  padding-inline: 10px;
 }
 
 .pick-form .pick-caption {
-  margin: 12px 0 18px;
+  margin: 10px 0 0;
   font-size: 0.875rem;
+}
+
+.pick-form .pick-caption button.pick-text {
+  min-height: 0;
+  padding: 0 4px;
+  font-size: inherit;
 }
 
 .lap-cats {

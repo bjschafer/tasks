@@ -131,23 +131,25 @@ test("a situation narrows every shuffle without rechecking or recording activity
   );
   const items = [...matches, pick("Mow the lawn", { state: "backlog" })];
   await page.route("**/api/v1/items?view=backlog*", (route) => route.fulfill({ json: { items } }));
+  const sent: string[] = [];
   await page.route("**/api/v1/ai/match-situation", (route) => {
-    expect(route.request().postDataJSON()).toEqual({ situation: "Cat on my lap, phone only" });
+    sent.push(route.request().postDataJSON().situation);
     return route.fulfill({ json: { ids: matches.map((item) => item.id) } });
   });
   const requests = await visit(page, []);
-  const open = page.getByRole("link", { name: "Help me pick something" });
+  const open = page.getByRole("link", { name: "Pick", exact: true });
   await open.click();
-  const narrow = page.getByRole("button", { name: "Pick for my situation" });
-  await narrow.click();
   const field = page.getByRole("textbox", { name: "What’s your situation?" });
+  await expect(field).toHaveValue("");
+  expect(requests).toEqual([]);
   await page.getByRole("button", { name: "Cat on my lap" }).click();
+  await expect(page.getByText("Things that fit “Cat on my lap”.")).toBeVisible();
   await expect(field).toHaveValue("Cat on my lap");
   await expect(page.getByRole("img", { name: "Salem and Arya" })).toBeVisible();
   await field.fill("Cat on my lap, phone only");
-  expect(requests).toEqual([]);
-  await page.getByRole("button", { name: "Find matches" }).click();
-  await expect(page.getByRole("button", { name: "Change" })).toBeVisible();
+  await field.press("Enter");
+  await expect(page.getByText("Things that fit “Cat on my lap, phone only”.")).toBeVisible();
+  expect(sent).toEqual(["Cat on my lap", "Cat on my lap, phone only"]);
   const titles = page.locator(".pick-title");
   await expect(titles).toHaveCount(3);
   const first = await titles.allTextContents();
@@ -160,9 +162,9 @@ test("a situation narrows every shuffle without rechecking or recording activity
   );
   await page.getByRole("button", { name: "Never mind" }).click();
   await open.click();
-  await narrow.click();
   await expect(field).toHaveValue("");
-  expect(requests).toEqual(["POST /api/v1/ai/match-situation"]);
+  await expect(page.getByText(/Things that fit/)).toHaveCount(0);
+  expect(requests).toEqual(Array(2).fill("POST /api/v1/ai/match-situation"));
 });
 
 test("a failed check can retry and an empty match never offers an unrelated pick", async ({
@@ -177,7 +179,6 @@ test("a failed check can retry and an empty match never offers an unrelated pick
     ++attempts === 1 ? route.fulfill({ status: 502 }) : route.fulfill({ json: { ids: [] } }),
   );
   await page.goto("/pick");
-  await page.getByRole("button", { name: "Pick for my situation" }).click();
   const field = page.getByRole("textbox");
   const submit = page.getByRole("button", { name: "Find matches" });
   await field.fill("   ");
@@ -189,12 +190,11 @@ test("a failed check can retry and an empty match never offers an unrelated pick
   await submit.click();
   await expect(page.getByText(/Nothing seems to fit/)).toBeVisible();
   await expect(page.getByText(item.title)).toHaveCount(0);
-  await page.getByRole("button", { name: "Change" }).click();
   await field.fill("Salem is asleep on me");
   await expect(page.getByRole("img", { name: "Salem and Arya" })).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText(/Arya is asleep/)).toBeVisible();
   await page.getByRole("button", { name: "Clear" }).click();
+  await expect(field).toHaveValue("");
   await expect(page.getByText(item.title)).toBeVisible();
   await expect(page.getByRole("img", { name: "Salem and Arya" })).toHaveCount(0);
 });
