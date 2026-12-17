@@ -9,15 +9,26 @@ export function Help() {
       </header>
 
       <section>
-        <h2>The idea</h2>
+        <h2>Tasks and ideas</h2>
         <p>
-          Everything starts in the <strong>Backlog</strong>, as a task or an idea. Choose what to
-          work on by adding a task to <strong>Now</strong>. Now holds up to five things by default.
-          It can also be empty. Open it, take a look and leave without having to make a decision.
+          A task is something you intend to do, even if it has no deadline. An idea is something
+          you’d like to remember without being asked about it. Both start in{" "}
+          <strong>Backlog</strong>. Choose <strong>Just an idea</strong> under Details when you
+          capture a possibility.
         </p>
         <p>
-          The rules below are enforced by the server, not by this screen. If a button refuses to do
-          something, the message it shows is the rule that got in the way.
+          <strong>Now</strong> holds what you’ve chosen to work on, up to five things by default. It
+          can also be empty.
+        </p>
+      </section>
+
+      <section>
+        <h2>Choosing something</h2>
+        <p>
+          Try <Link to="/pick">Help me pick something</Link> from an empty Now or from Backlog. It
+          draws up to three things at random from all your tasks and ideas in Backlog. Open one to
+          read your notes, shuffle, or leave. None of that counts as a review. Choose{" "}
+          <strong>Add to Now</strong> when something sounds good.
         </p>
       </section>
 

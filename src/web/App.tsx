@@ -20,6 +20,7 @@ import { Done } from "./screens/Done";
 import { Help } from "./screens/Help";
 import { ItemDetail } from "./screens/ItemDetail";
 import { Now } from "./screens/Now";
+import { Pick } from "./screens/Pick";
 import { Patterns } from "./screens/Patterns";
 import { QuickAdd } from "./screens/QuickAdd";
 import { Review } from "./screens/Review";
@@ -48,6 +49,7 @@ export function useApp(): AppContextValue {
 const TITLES: Record<Route["name"], string> = {
   now: "Now",
   backlog: "Backlog",
+  pick: "Help me pick something",
   review: "Review",
   done: "Done",
   patterns: "Patterns",
@@ -150,6 +152,8 @@ function Screens() {
       return <Now />;
     case "backlog":
       return <Backlog />;
+    case "pick":
+      return <Pick />;
     case "review":
       return <Review key={route.mode} mode={route.mode} />;
     case "done":

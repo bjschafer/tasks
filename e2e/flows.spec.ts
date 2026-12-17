@@ -234,6 +234,33 @@ test("the item page can move an item without going back to a list", async ({ pag
   await expect(page.getByRole("button", { name: "Complete" })).toBeVisible();
 });
 
+test("picking an unsized idea adds it to Now as a task without starting it", async ({
+  page,
+  request,
+}) => {
+  await clearNow(request);
+  const idea = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title: `Pick idea ${Date.now()}`, intent: "idea" },
+  });
+  // Isolate the draw, but size and promote against the real Worker.
+  await page.route("**/api/v1/items?view=backlog*", (route) =>
+    route.fulfill({ json: { items: [idea] } }),
+  );
+  await page.goto("/pick");
+  await page.getByRole("button", { name: new RegExp(idea.title) }).click();
+  await page.getByRole("button", { name: "Add to Now" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "1 hour", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("link", { name: idea.title })).toBeVisible();
+  const { items } = await api<ItemsResponse>(request, "/items?view=now");
+  expect(items.find((item) => item.id === idea.id)).toMatchObject({
+    intent: "task",
+    size: "1h",
+    started_at: null,
+  });
+});
+
 test("the backlog sort reorders the list and survives a reload", async ({ page, request }) => {
   const stamp = Date.now();
   const older = `Sort older ${stamp}`;

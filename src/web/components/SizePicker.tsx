@@ -17,7 +17,7 @@ export function SizePicker({ open, item, onSelect, onClose, title = "Pick a size
   const ref = useDialog(open, onClose);
 
   return (
-    <dialog ref={ref} className="picker-dialog" onClose={onClose}>
+    <dialog ref={ref} className="picker-dialog" onCancel={onClose}>
       <h2>{title}</h2>
       {item && <p className="dialog-item-title">{item.title}</p>}
       <div className="picker-grid">

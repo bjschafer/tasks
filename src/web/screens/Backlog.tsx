@@ -6,6 +6,7 @@ import { createItem, dropItem, getItems, markLook, unmarkLook } from "../api";
 import { DropDialog } from "../components/DropDialog";
 import { ItemCard } from "../components/ItemCard";
 import { MoreMenu } from "../components/MoreMenu";
+import { PickLink } from "../components/PickLink";
 import { SizePicker } from "../components/SizePicker";
 import { SwapDialog } from "../components/SwapDialog";
 import { usePolling, usePromoteFlow } from "../hooks";
@@ -17,7 +18,7 @@ import { BACKLOG_SORTS, DEFAULT_BACKLOG_SORT, isBacklogSort, sortBacklog } from 
  * "all" is the base backlog view, shown before any chip is picked. Picking a
  * chip narrows to exactly that filter.
  */
-type Filter = "all" | "ideas";
+type Filter = "all" | "tasks" | "ideas";
 
 const SORT_PREF = "backlog_sort";
 
@@ -64,6 +65,8 @@ export function Backlog() {
             item.title.toLowerCase().includes(query) ||
             item.note.toLowerCase().includes(query)),
       );
+    } else if (filter === "tasks") {
+      items = allItems.filter((item) => item.intent !== "idea");
     } else {
       items = allItems;
     }
@@ -112,18 +115,7 @@ export function Backlog() {
     <div className="screen">
       <header className="screen-header backlog-header">
         <h1>Backlog</h1>
-        <select
-          className="sort-select"
-          aria-label="Sort the backlog"
-          value={sort}
-          onChange={(e) => void setPref(SORT_PREF, e.target.value)}
-        >
-          {BACKLOG_SORTS.map(({ value, label }) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <PickLink />
         {filter === "ideas" ? (
           <div className="add-form">
             <input
@@ -159,12 +151,32 @@ export function Backlog() {
         </button>
         <button
           type="button"
+          className={filter === "tasks" ? "chip active" : "chip"}
+          aria-pressed={filter === "tasks"}
+          onClick={() => setFilter("tasks")}
+        >
+          Tasks
+        </button>
+        <button
+          type="button"
           className={filter === "ideas" ? "chip active" : "chip"}
           aria-pressed={filter === "ideas"}
           onClick={() => setFilter("ideas")}
         >
           Ideas
         </button>
+        <select
+          className="sort-select"
+          aria-label="Sort the backlog"
+          value={sort}
+          onChange={(e) => void setPref(SORT_PREF, e.target.value)}
+        >
+          {BACKLOG_SORTS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
       </div>
       {visible.length === 0 && (
         <p className="empty-state">

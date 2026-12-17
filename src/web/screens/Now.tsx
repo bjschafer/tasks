@@ -9,6 +9,7 @@ import { CompleteDialog } from "../components/CompleteDialog";
 import { ItemCard } from "../components/ItemCard";
 import { LookTimer } from "../components/LookTimer";
 import { NowSettingsDialog } from "../components/NowSettingsDialog";
+import { PickLink } from "../components/PickLink";
 import { ReasonPicker } from "../components/ReasonPicker";
 import { useAttention, usePolling } from "../hooks";
 import { useRouter } from "../router";
@@ -243,7 +244,23 @@ export function Now() {
             </button>
           </div>
         ) : (
-          <p className="empty-state">Nothing picked.</p>
+          <div className="now-empty">
+            <svg
+              width="112"
+              height="52"
+              viewBox="0 0 112 52"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            >
+              <circle cx="70" cy="18" r="10" fill="var(--tint)" stroke="var(--accent)" />
+              <path d="M4 33q18-17 44-3t60-3M12 41q15-12 37-3t48 1M45 47h22" />
+            </svg>
+            <p>Nothing picked.</p>
+            <PickLink />
+          </div>
         ))}
       {focused && (
         <>

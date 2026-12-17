@@ -15,11 +15,33 @@ interface Props {
   extra?: ReactNode;
 }
 
-export function ItemCard({ item, actions, showIntent = true, selected, focused, extra }: Props) {
+export function ItemMeta({ item, showIntent = true }: Pick<Props, "item" | "showIntent">) {
   const finished = item.state === "done" || item.state === "dropped";
   const due = item.due_at && !finished ? dueLabel(item.due_at) : null;
   const idea = showIntent && item.intent === "idea";
-  const hasMeta = Boolean(item.size || item.is_look || idea || due || finished);
+  if (!item.size && !item.is_look && !idea && !due && !finished) return null;
+  return (
+    <span className="item-meta">
+      {item.size && <span>{sizeLabel(item.size)}</span>}
+      {item.is_look && <span className="badge-look">Look</span>}
+      {idea && <span>Idea</span>}
+      {due && (
+        <span className={`badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}>
+          {due.text}
+        </span>
+      )}
+      {finished && (
+        <span>
+          {item.state === "done" ? "Completed" : "Dropped"}{" "}
+          {relativeTime(item.completed_at ?? item.updated_at)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function ItemCard({ item, actions, showIntent = true, selected, focused, extra }: Props) {
+  const finished = item.state === "done" || item.state === "dropped";
   return (
     <li
       className={`item-card${selected ? " selected" : ""}${focused ? " focus" : ""}`}
@@ -28,24 +50,7 @@ export function ItemCard({ item, actions, showIntent = true, selected, focused, 
       <div className="item-card-main">
         <Link to={`/items/${item.id}`} className="item-title" aria-label={item.title}>
           <span className="item-title-text">{item.title}</span>
-          {hasMeta && (
-            <span className="item-meta">
-              {item.size && <span>{sizeLabel(item.size)}</span>}
-              {item.is_look && <span className="badge-look">Look</span>}
-              {idea && <span>Idea</span>}
-              {due && (
-                <span className={`badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}>
-                  {due.text}
-                </span>
-              )}
-              {finished && (
-                <span>
-                  {item.state === "done" ? "Completed" : "Dropped"}{" "}
-                  {relativeTime(item.completed_at ?? item.updated_at)}
-                </span>
-              )}
-            </span>
-          )}
+          <ItemMeta item={item} showIntent={showIntent} />
         </Link>
         {item.is_look && !finished && !item.started_at && (
           <p className="look-rule">15 minutes, then write down what you found.</p>

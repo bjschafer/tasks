@@ -80,6 +80,127 @@ test("an empty Now says Nothing picked and offers no review entries or prompts",
   expect(requests).toEqual([]);
 });
 
+test("the picker shows unseen choices before repeating and leaves no trace", async ({ page }) => {
+  await page.clock.install();
+  const items = Array.from({ length: 7 }, (_, i) =>
+    pick(`Option ${i}`, { state: "backlog", note: `Note ${i}`, intent: i < 4 ? "idea" : "task" }),
+  );
+  let reads = 0;
+  await page.route("**/api/v1/items?view=backlog*", (route) => {
+    reads++;
+    return route.fulfill({ json: { items } });
+  });
+  const requests = await visit(page, []);
+  const link = page.getByRole("link", { name: "Help me pick something" });
+  await expect(link).toBeVisible();
+  expect(reads).toBe(0);
+  await link.click();
+  const list = page.getByRole("list", { name: "Suggestions" });
+  const choices = list.getByRole("listitem");
+  const titles = list.getByText(/^Option \d$/);
+  await expect(titles).toHaveCount(3);
+  const original = await titles.allTextContents();
+  for (const item of items) item.size = "half_day";
+  await page.clock.fastForward(30_000);
+  await expect(list.getByText("Half day")).toHaveCount(3);
+  await expect(titles).toHaveText(original);
+  const more = page.getByRole("button", { name: "Show me others" });
+  await more.click();
+  await expect(titles).toHaveCount(3);
+  const second = await titles.allTextContents();
+  await more.click();
+  await expect(titles).toHaveCount(1);
+  const last = await titles.innerText();
+  expect([...original, ...second, last].sort()).toEqual(items.map((item) => item.title));
+  await page.getByRole("button", { name: "Shuffle again" }).click();
+  await expect(choices).toHaveCount(3);
+  await expect(list).not.toContainText(last);
+  await choices.first().getByRole("button").click();
+  await expect(list.getByText(/^Note /)).toBeVisible();
+  await page.getByRole("button", { name: "Never mind" }).click();
+  await expect(page.getByText("Nothing picked.", { exact: true })).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+test("a filtered backlog still offers both kinds, and canceling size keeps the choices", async ({
+  page,
+}) => {
+  const idea = pick("Visit the museum", { state: "backlog", intent: "idea", size: null });
+  const task = pick("Return books", { state: "backlog", due_at: due });
+  await page.route("**/api/v1/items?view=backlog*", (route) =>
+    route.fulfill({ json: { items: [idea, task] } }),
+  );
+  const requests = await visit(page, []);
+  await page.getByRole("link", { name: "Backlog" }).click();
+  const tasks = page.getByRole("button", { name: "Tasks", exact: true });
+  await tasks.click();
+  await expect(page.getByRole("link", { name: task.title })).toBeVisible();
+  await expect(page.getByRole("link", { name: idea.title })).toHaveCount(0);
+  await page.getByRole("link", { name: "Help me pick something" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /Return books/ })).toContainText("Due");
+  await expect(page.getByText(/Show me others|Shuffle again/)).toHaveCount(0);
+  await page.getByRole("button", { name: /Visit the museum/ }).click();
+  await page.getByRole("button", { name: "Add to Now" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: /Visit the museum/ })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await page.getByRole("button", { name: "Never mind" }).click();
+  await expect(tasks).toHaveAttribute("aria-pressed", "true");
+  expect(requests).toEqual([]);
+});
+
+test("when Now is full the picker keeps the selection until a swap is confirmed", async ({
+  page,
+}) => {
+  const candidate = pick("Take a walk", { state: "backlog" });
+  const now = [pick("Do laundry"), pick("Make soup"), pick("Call home")];
+  await page.route("**/api/v1/items?view=backlog*", (route) =>
+    route.fulfill({ json: { items: [candidate] } }),
+  );
+  await page.route("**/api/v1/items/*/promote", (route) => {
+    if (route.request().postDataJSON().swap_out === "Make-soup") {
+      const promoted = { ...candidate, state: "now" as const };
+      now.splice(1, 1, promoted);
+      return route.fulfill({ json: { item: promoted } });
+    }
+    return route.fulfill({
+      status: 409,
+      json: { error: "now_full", message: "Now is full (3/3).", now },
+    });
+  });
+  const requests = await visit(page, now);
+  await page.getByRole("link", { name: "Backlog" }).click();
+  await page.getByRole("link", { name: "Help me pick something" }).click();
+  await page.getByRole("button", { name: /Take a walk/ }).click();
+  await page.getByRole("button", { name: "Add to Now" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Now is full (3/3).")).toBeVisible();
+  await dialog.getByRole("button", { name: /Make soup/ }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("link", { name: candidate.title })).toBeVisible();
+  await expect(page.getByText("Make soup")).toHaveCount(0);
+  expect(requests).toEqual(Array(2).fill(`POST /api/v1/items/${candidate.id}/promote`));
+});
+
+test("a failed picker load is not an empty backlog", async ({ page }) => {
+  let failed = false;
+  await page.route("**/api/v1/items?view=backlog*", (route) => {
+    if (failed) return route.fulfill({ json: { items: [] } });
+    failed = true;
+    return route.fulfill({ status: 503 });
+  });
+  await page.goto("/pick");
+  await expect(page.getByRole("alert")).toContainText("Couldn’t load");
+  await expect(page.getByText(/nothing in your backlog/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText(/nothing in your backlog/)).toBeVisible();
+  await page.getByRole("button", { name: "Never mind" }).click();
+  await expect(page).toHaveURL("/");
+});
+
 test("a stale half-day pick shows the deadline on Now and check-in status in detail", async ({
   page,
 }) => {

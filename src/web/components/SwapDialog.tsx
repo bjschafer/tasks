@@ -13,7 +13,7 @@ export function SwapDialog({ error, onSelect, onClose }: Props) {
   const ref = useDialog(error !== null, onClose);
 
   return (
-    <dialog ref={ref} className="picker-dialog" onClose={onClose}>
+    <dialog ref={ref} className="picker-dialog" onCancel={onClose}>
       <h2>{error?.message}</h2>
       <p>Swap out one of these to make room.</p>
       <div className="picker-list">

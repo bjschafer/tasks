@@ -172,14 +172,15 @@ export function CaptureForm({ onSaved }: Props) {
           <label className="checkbox-row">
             <input
               type="checkbox"
+              aria-describedby="idea-hint"
               checked={draft.idea}
               onChange={(e) => update("idea", e.target.checked)}
             />
             Just an idea
           </label>
-          {draft.idea && (
-            <p className="picker-hint">No automatic check-ins. You can still choose Bring back.</p>
-          )}
+          <p className="picker-hint" id="idea-hint">
+            Save a possibility without automatic check-ins. You can still choose Bring back.
+          </p>
           <label>
             Additional note
             <textarea

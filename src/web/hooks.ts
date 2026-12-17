@@ -147,28 +147,30 @@ interface PromoteFlowState {
 }
 
 /**
- * Shared promote logic for Backlog and Review: collect a size first if the
- * item is unsized and not a look (R3), then promote; on now_full (R5) show
- * the swap dialog and retry with swap_out. The frontend never blocks the
+ * Collect a size for unsized non-looks, then promote. On now_full,
+ * show the swap dialog and retry with swap_out. The frontend never blocks the
  * promote call itself, only collects the input the API needs.
  */
 export function usePromoteFlow(reportError: (err: unknown) => void, onDone: () => void) {
   const [state, setState] = useState<PromoteFlowState>({ sizeTarget: null, swapTarget: null });
+  const [pending, setPending] = useState(false);
 
   const attemptPromote = useCallback(
     async (item: Item, swapOut?: string) => {
       const body = swapOut ? { swap_out: swapOut } : {};
+      setPending(true);
+      setState({ sizeTarget: null, swapTarget: null });
       try {
         await promoteItem(item.id, body);
-        setState({ sizeTarget: null, swapTarget: null });
         onDone();
       } catch (err) {
         if (err instanceof ApiRequestError && err.code === "now_full") {
           setState({ sizeTarget: null, swapTarget: { item, error: err.body } });
           return;
         }
-        setState({ sizeTarget: null, swapTarget: null });
         reportError(err);
+      } finally {
+        setPending(false);
       }
     },
     [onDone, reportError],
@@ -189,13 +191,14 @@ export function usePromoteFlow(reportError: (err: unknown) => void, onDone: () =
     async (size: Size) => {
       const item = state.sizeTarget;
       if (!item) return;
+      setPending(true);
+      setState({ sizeTarget: null, swapTarget: null });
       try {
         const updated = await patchItem(item.id, { size });
-        setState({ sizeTarget: null, swapTarget: null });
         await attemptPromote(updated);
       } catch (err) {
-        setState({ sizeTarget: null, swapTarget: null });
         reportError(err);
+        setPending(false);
       }
     },
     [state.sizeTarget, attemptPromote, reportError],
@@ -213,6 +216,7 @@ export function usePromoteFlow(reportError: (err: unknown) => void, onDone: () =
   const cancel = useCallback(() => setState({ sizeTarget: null, swapTarget: null }), []);
 
   return {
+    pending,
     sizeTarget: state.sizeTarget,
     swapTarget: state.swapTarget,
     start,
