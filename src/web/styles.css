@@ -633,10 +633,54 @@ button.pick-more {
   margin: 0;
   color: var(--text-dim);
   font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+button.pick-text {
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  font-size: 0.9375rem;
+}
+
+button.pick-text:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.pick-form {
+  margin: 18px auto 8px;
+  max-width: 420px;
+}
+
+.pick-form textarea {
+  display: block;
+  margin-top: 8px;
+  width: 100%;
+}
+
+.pick-form .pick-caption {
+  margin: 12px 0 18px;
+  font-size: 0.875rem;
+}
+
+.lap-cats {
+  display: block;
+  margin: 12px auto 6px;
+}
+
+.pick-list:empty {
+  display: none;
+}
+
+.pick-screen > output {
+  display: block;
+  margin: 16px auto;
+  max-width: 32ch;
 }
 
 .pick-list {
-  margin: 28px 0 20px;
+  margin: 12px 0 20px;
   padding: 0;
   list-style: none;
   text-align: left;

@@ -10,6 +10,7 @@ import { createItem, getItem, listItems, patchItem } from "./items";
 import { getPushKey, subscribe, unsubscribe } from "./push";
 import { cancelResurface, scheduleResurface } from "./resurfacing";
 import { reviewNext } from "./review";
+import { matchSituation } from "./situation";
 import { getStats } from "./stats";
 import {
   complete,
@@ -65,6 +66,7 @@ api.post("/push/subscriptions", subscribe);
 api.delete("/push/subscriptions", unsubscribe);
 
 api.post("/ai/draft-items", draftItems);
+api.post("/ai/match-situation", matchSituation);
 
 const app = new Hono<{ Bindings: Env; Variables: AuthVars }>();
 app.route("/api/v1", api);

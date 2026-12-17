@@ -297,6 +297,8 @@ POST  /items/:id/split      {items: [{title, size, note?}, ...]}  1..20 items
 POST  /ai/draft-items       {purpose: 'look_followups' | 'split', text, context?}
                                          proposes items; writes nothing
                                          → {items: [{title, note, size}], model}
+POST  /ai/match-situation   {situation}  1..500 characters after trimming
+                                         → {ids: [...]} matching backlog IDs only
 
 GET   /review/next?mode=aging|recent
       → {mode, item, remaining}; item is the next item that needs a decision
@@ -350,7 +352,7 @@ Codes: `needs_size`, `needs_reason`, `needs_found`, `now_full`, `invalid_transit
 
 `bad_request` (400) is returned for malformed JSON or invalid input values, including an unknown `intent`. Intent conflicts return `invalid_transition` with a message naming the fix: clear the date first, or convert the item in Backlog.
 
-`ai_failed` (502) is returned by `POST /ai/draft-items` when the model call fails or returns output that cannot be parsed into items. Nothing is written either way, since drafting never writes.
+`ai_failed` (502) is returned by `POST /ai/draft-items` or `POST /ai/match-situation` when inference fails or the response is unusable. Neither endpoint writes anything.
 
 ## 8. Calendar
 
@@ -385,11 +387,18 @@ One PWA served by the Worker. Prefs from `/me` drive layout.
 6. **Add**, **Help**, and the item detail. Add starts with one free-text capture field: its first nonblank line is the title and its remaining lines are the note. Size, due date and extra note controls are collapsed under Details. Expanded capture offers **Just an idea** for a title alone, with no date, size, or schedule required; ideas appear under the **Ideas** filter in Backlog. Item detail shows an idea's kind and offers conversion only in Backlog: an undated task can be kept as an idea, and an idea can be made a task before it takes a date. Successful capture clears the form in place and confirms it briefly so another thought can be entered; Add links directly back to Now. Now has the same capture form behind a small Capture control, without changing the focused item. An unfinished capture and its details are stored in browser local storage under the signed-in email until a confirmed creation or explicit discard. A new Web Share Target payload cannot overwrite a stored draft without an explicit append, replace, or keep choice. This storage is draft restoration only, not an offline submission queue.
 
 **Help me pick something** (`/pick`) is available on empty Now and in Backlog.
-Backlog has All, Tasks and Ideas filters; the picker always draws from the whole
-backlog. Offer up to three random choices without ranking, counts or automatic
+Backlog has All, Tasks and Ideas filters; the picker starts with the whole
+backlog regardless of those filters. Offer up to three random choices without ranking, counts or automatic
 commitments. Show notes on demand. Show unseen choices before repeating, with
 a fresh shuffle available at the end. Never mind leaves without a decision.
 Only **Add to Now** starts the usual size and swap flow. Success opens Now.
+
+**Pick for my situation** optionally narrows the draw. Only **Find matches**
+sends the situation and each backlog item's title, note excerpt, size and Look
+status to Workers AI. Ask whether the activity as written fits, not whether
+it matters. Draw randomly from the matches, not by confidence. Never save
+the situation, tag items or record activity. Change checks a new situation;
+Clear restores the whole pool. Shuffling and polling never call AI.
 
 Bring back: a backlog item's Review actions and detail page can schedule,
 reschedule, or cancel one local calendar day. The item stays in Backlog and
@@ -410,7 +419,7 @@ Frontend must not implement any rule the API enforces; it only renders API error
 
 ## 11. Configuration
 
-Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (§14). Bindings: `DB` (D1), `AI` (Workers AI, for `POST /ai/draft-items`).
+Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (§14). Bindings: `DB` (D1), `AI` (Workers AI for drafting and situation matching).
 
 ## 12. Deferred (do not build in v1)
 
@@ -449,6 +458,7 @@ Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secr
 - Now renders the dates summary above commitments, compact during Focus, with up to two items per group and an expand control that explains the scope; arrived returns are separate under **You asked to see this again**. A fresh successful response with no due items shows **No Tasks due in the next 24 hours or overdue.**; failure or unavailability shows **Couldn’t check dates · Retry** with Retry, and loading, offline or stale data is never treated as an all-clear. Check-ins via Review are unchanged, and the app reads and writes no calendar.
 - Now shows **I chose to work on** above its items when nothing is focused, **Nothing picked.** when Now is empty, and an accessible **Now settings** button without a capacity count; numeric capacity appears only in the swap dialog when Now is full. Capture stays in the Now header. Opening and leaving Now with empty, focused, or full lists writes no work or review events, and Now polls no review endpoints.
 - Opening the picker, inspecting an item, shuffling and leaving write nothing and never call Review. Small backlogs show only available items; a failed fetch offers retry instead of an empty state. Polls update items without reshuffling. Ideas and tasks both use normal promotion.
+- Situation matching includes both tasks and ideas, never items outside Backlog. Empty matches are distinct from failures and never padded with unrelated picks. A failed check allows retry or cancel. Leaving forgets the situation.
 - Now and Backlog cards omit elapsed age, stale badges and last activity while keeping due labels, Look timing and size. Done and item detail retain history. Check-in status and last activity remain visible in stale Now item detail and Check-ins; Patterns retains its age and duration metrics.
 - **Leave focus** clears `prefs.focus_item` without changing the item or writing an item event, while **Put aside** remains a separate demotion requiring a reason. Focused Now shows the Doing slot with other items collapsed; switching focus does not demote.
 - `POST /start` on an ordinary task or Look in Now sets `started_at` on `view=now`; on a backlog item it returns `invalid_transition`. Starting an ordinary task focuses it, while returning to it, reloading, polling, or revealing other Now items does not write another `started` event. Starting a Look also focuses it without adding a second Start control or resetting its timer except through explicit Restart.

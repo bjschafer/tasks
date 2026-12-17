@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Item } from "../../shared/api";
 import { useApp } from "../App";
-import { getItems } from "../api";
+import { getItems, matchSituation } from "../api";
 import { ItemMeta } from "../components/ItemCard";
+import { LapCats } from "../components/LapCats";
 import { ShuffleIcon } from "../components/PickLink";
 import { SizePicker } from "../components/SizePicker";
 import { SwapDialog } from "../components/SwapDialog";
@@ -22,9 +23,100 @@ function draw(pool: Item[], seen = new Set<string>()) {
   return { current, seen: new Set([...seen, ...current]) };
 }
 
-function Choices({ items }: { items: Item[] }) {
+type Matches = { situation: string; ids: Set<string> };
+
+function SituationForm({
+  initial,
+  onApply,
+  onCancel,
+}: {
+  initial: string;
+  onApply: (matches: Matches) => void;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState(initial);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => {
+    field.current?.focus();
+    return () => request.current?.abort();
+  }, []);
+
+  async function submit() {
+    const situation = text.trim();
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setFailed(false);
+    try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+      const { ids } = await matchSituation({ situation }, signal);
+      if (!controller.signal.aborted) onApply({ situation, ids: new Set(ids) });
+    } catch {
+      if (!controller.signal.aborted) {
+        setFailed(true);
+        setPending(false);
+      }
+    }
+  }
+
+  return (
+    <form
+      className="pick-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <label htmlFor="situation">What’s your situation?</label>
+      <textarea
+        id="situation"
+        ref={field}
+        value={text}
+        maxLength={500}
+        placeholder="I’ve got my phone, 20 minutes and very little energy."
+        onChange={(event) => setText(event.target.value)}
+        disabled={pending}
+      />
+      {!text.trim() && (
+        <button
+          type="button"
+          className="secondary pick-text"
+          onClick={() => {
+            setText("Cat on my lap");
+            field.current?.focus();
+          }}
+        >
+          Cat on my lap
+        </button>
+      )}
+      <LapCats situation={text} />
+      <p className="pick-caption">
+        Workers AI checks your situation against backlog titles, note excerpts and sizes. Nothing is
+        saved.
+      </p>
+      {failed && <p role="alert">Couldn’t check what fits. Try again or cancel to go back.</p>}
+      <button type="submit" disabled={!text.trim() || pending}>
+        {pending ? "Checking…" : "Find matches"}
+      </button>
+      <button type="button" className="secondary pick-text" onClick={onCancel}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+function Choices({ items: backlog }: { items: Item[] }) {
   const { reportError, refreshMe } = useApp();
   const { navigate } = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [matches, setMatches] = useState<Matches | null>(null);
+  const items = useMemo(
+    () => (matches ? backlog.filter((item) => matches.ids.has(item.id)) : backlog),
+    [backlog, matches],
+  );
   const [hand, setHand] = useState(() => draw(items));
   const [expanded, setExpanded] = useState<string | null>(null);
   const choices = useMemo(() => items.filter((item) => hand.current.has(item.id)), [items, hand]);
@@ -46,9 +138,58 @@ function Choices({ items }: { items: Item[] }) {
     );
   }
 
+  function apply(filter: Matches | null) {
+    setMatches(filter);
+    setHand(draw(filter ? backlog.filter((item) => filter.ids.has(item.id)) : backlog));
+    setExpanded(null);
+    setEditing(false);
+  }
+
+  if (editing) {
+    return (
+      <SituationForm
+        initial={matches?.situation ?? ""}
+        onApply={apply}
+        onCancel={() => setEditing(false)}
+      />
+    );
+  }
   return (
     <>
-      <p className="pick-caption">A random draw from your backlog.</p>
+      {matches ? (
+        <>
+          <LapCats situation={matches.situation} />
+          <p className="pick-caption">“{matches.situation}”</p>
+          <button
+            type="button"
+            className="secondary pick-text"
+            disabled={promote.pending}
+            onClick={() => setEditing(true)}
+          >
+            Change
+          </button>
+          <button
+            type="button"
+            className="secondary pick-text"
+            disabled={promote.pending}
+            onClick={() => apply(null)}
+          >
+            Clear
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="pick-caption">A random draw from your backlog.</p>
+          <button
+            type="button"
+            className="secondary pick-text"
+            disabled={promote.pending}
+            onClick={() => setEditing(true)}
+          >
+            Pick for my situation
+          </button>
+        </>
+      )}
       <ul className="pick-list" aria-live="polite" aria-label="Suggestions">
         {choices.map((item) => {
           const open = expanded === item.id;
@@ -93,7 +234,13 @@ function Choices({ items }: { items: Item[] }) {
           );
         })}
       </ul>
-      {!choices.length && <output>Those picks are no longer in Backlog.</output>}
+      {!choices.length && (
+        <output>
+          {items.length
+            ? "Those picks are no longer in Backlog."
+            : "Nothing seems to fit. Try changing or clearing your situation."}
+        </output>
+      )}
       {choices.length < items.length && (
         <button
           type="button"

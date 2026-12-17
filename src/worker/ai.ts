@@ -8,12 +8,9 @@ import {
 } from "../shared/api";
 import { type AppContext, parseJsonBody } from "./db";
 import { ApiError, badRequest } from "./errors";
+import type { SituationInput } from "./situation";
 
-/**
- * Workers AI only ever proposes items; nothing here writes to D1. See
- * src/worker/transitions.ts (complete/split) and src/worker/items.ts
- * (createItem) for where a confirmed draft actually becomes an item.
- */
+/** Drafting uses a generative model; situation matching only needs decisions. */
 export const AI_MODEL = "@cf/openai/gpt-oss-120b";
 
 const PURPOSES: readonly DraftPurpose[] = ["look_followups", "split"];
@@ -67,14 +64,24 @@ interface ModelInput {
 
 /** Indirection so tests can stub the model in-isolate (see test/helpers.ts's
  * fetch mock for the same trick): tests import setModelRunner from here. */
-export type ModelRunner = (env: Env, input: ModelInput) => Promise<unknown>;
+export type ModelRunner = (env: Env, input: ModelInput | SituationInput) => Promise<unknown>;
 
-const defaultRunner: ModelRunner = (env, input) => env.AI.run(AI_MODEL, input);
+const defaultRunner: ModelRunner = (env, input) =>
+  "questions" in input ? env.AI.run("@cf/cloudflare/clef-2", input) : env.AI.run(AI_MODEL, input);
 
 let runner: ModelRunner = defaultRunner;
 
 export function setModelRunner(fn: ModelRunner | null): void {
   runner = fn ?? defaultRunner;
+}
+
+export async function runModel(env: Env, input: ModelInput | SituationInput): Promise<unknown> {
+  try {
+    return await runner(env, input);
+  } catch {
+    // Provider errors can include the submitted text.
+    throw new ApiError(502, "ai_failed", "model call failed");
+  }
 }
 
 function extractText(raw: unknown): string | null {
@@ -186,26 +193,20 @@ export async function draftItems(c: AppContext): Promise<Response> {
 
   const instructions = body.purpose === "look_followups" ? LOOK_FOLLOWUPS_PROMPT : SPLIT_PROMPT;
 
-  let raw: unknown;
-  try {
-    raw = await runner(env, {
-      instructions,
-      input,
-      reasoning: { effort: "low" },
-      max_output_tokens: 1536,
-      text: {
-        format: {
-          type: "json_schema",
-          name: "drafted_items",
-          schema: DRAFT_ITEMS_SCHEMA,
-          strict: true,
-        },
+  const raw = await runModel(env, {
+    instructions,
+    input,
+    reasoning: { effort: "low" },
+    max_output_tokens: 1536,
+    text: {
+      format: {
+        type: "json_schema",
+        name: "drafted_items",
+        schema: DRAFT_ITEMS_SCHEMA,
+        strict: true,
       },
-    });
-  } catch (err) {
-    console.error("ai draft-items: model call failed", err);
-    throw new ApiError(502, "ai_failed", "model call failed");
-  }
+    },
+  });
 
   const items = parseDraft(raw);
   const response: DraftItemsResponse = { items, model: AI_MODEL };

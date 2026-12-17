@@ -30,6 +30,13 @@ export function Help() {
           read your notes, shuffle, or leave. None of that counts as a review. Choose{" "}
           <strong>Add to Now</strong> when something sounds good.
         </p>
+        <p>
+          Choose <strong>Pick for my situation</strong> to describe what you can do right now. For
+          example, “I’ve got my phone and ten quiet minutes.” Only <strong>Find matches</strong>{" "}
+          sends your situation and backlog details (titles, note excerpts, sizes and Looks) to
+          Workers AI. It checks what might fit, not what’s important. Shuffling those matches stays
+          on this device. Leaving forgets the situation.
+        </p>
       </section>
 
       <section>

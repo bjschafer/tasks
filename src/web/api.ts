@@ -31,6 +31,8 @@ import type {
   ReviewNextResponse,
   ReviewMode,
   ScheduleResurfaceBody,
+  SituationBody,
+  SituationResponse,
   SplitBody,
   SplitResponse,
   StatsResponse,
@@ -187,6 +189,17 @@ export function draftItems(body: DraftItemsBody): Promise<DraftItemsResponse> {
   return request<DraftItemsResponse>("/ai/draft-items", {
     method: "POST",
     body: JSON.stringify(body),
+  });
+}
+
+export function matchSituation(
+  body: SituationBody,
+  signal: AbortSignal,
+): Promise<SituationResponse> {
+  return request<SituationResponse>("/ai/match-situation", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
   });
 }
 

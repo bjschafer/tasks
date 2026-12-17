@@ -173,7 +173,14 @@ export interface SplitBody {
   items: SpawnInput[];
 }
 
-// ---- AI drafting (Workers AI) ---------------------------------------------
+// ---- Workers AI -----------------------------------------------------------
+export interface SituationBody {
+  situation: string;
+}
+export interface SituationResponse {
+  ids: string[];
+}
+
 // The model only proposes; nothing here writes to D1. Drafted items are
 // created through complete/split/POST /items after the user confirms them.
 
