@@ -13,12 +13,7 @@ interface Props {
   onError: (err: unknown) => void;
 }
 
-/**
- * Tapping the Now cap badge opens this (spec §10 item 1): now_cap and
- * now_stale_days in one dialog, saved in one PATCH /me. now_cap is the
- * API's to guard (guests cannot set it, R-adjacent to now_cap validation),
- * so it is simply not offered to a guest rather than sent and rejected.
- */
+/** Guests can choose their check-in interval but cannot change the cap. */
 export function NowSettingsDialog({ open, me, onClose, onSaved, onError }: Props) {
   const ref = useDialog(open, onClose);
   const [nowCap, setNowCap] = useState(String(me.now_cap));

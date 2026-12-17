@@ -1,6 +1,6 @@
 import type { DependencyList } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Item, Size } from "../shared/api";
+import type { ApiError, Item, Size } from "../shared/api";
 import { ApiRequestError, claimItem, patchItem, promoteItem } from "./api";
 
 interface PollingResult<T> {
@@ -93,7 +93,7 @@ export function useMediaQuery(query: string): boolean {
 
 interface PromoteFlowState {
   sizeTarget: Item | null;
-  swapTarget: { item: Item; now: Item[] } | null;
+  swapTarget: { item: Item; error: ApiError } | null;
 }
 
 /**
@@ -125,7 +125,7 @@ export function usePromoteFlow(reportError: (err: unknown) => void, onDone: () =
         onDone();
       } catch (err) {
         if (err instanceof ApiRequestError && err.code === "now_full") {
-          setState({ sizeTarget: null, swapTarget: { item, now: err.body.now ?? [] } });
+          setState({ sizeTarget: null, swapTarget: { item, error: err.body } });
           return;
         }
         setState({ sizeTarget: null, swapTarget: null });

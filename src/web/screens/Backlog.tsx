@@ -256,7 +256,7 @@ export function Backlog() {
         title="Pick a size to add to Now"
       />
       <SwapDialog
-        now={promote.swapTarget?.now ?? null}
+        error={promote.swapTarget?.error ?? null}
         onSelect={promote.chooseSwap}
         onClose={promote.cancel}
       />

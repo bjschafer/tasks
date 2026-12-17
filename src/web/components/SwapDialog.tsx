@@ -1,23 +1,23 @@
-import type { Item } from "../../shared/api";
+import type { ApiError } from "../../shared/api";
 import { sizeLabel } from "../format";
 import { useDialog } from "./useDialog";
 
 interface Props {
-  now: Item[] | null;
+  error: ApiError | null;
   onSelect: (itemId: string) => void;
   onClose: () => void;
 }
 
 /** Shown on a now_full error (R5): pick one of the current Now items to swap out. */
-export function SwapDialog({ now, onSelect, onClose }: Props) {
-  const ref = useDialog(now !== null, onClose);
+export function SwapDialog({ error, onSelect, onClose }: Props) {
+  const ref = useDialog(error !== null, onClose);
 
   return (
     <dialog ref={ref} className="picker-dialog" onClose={onClose}>
-      <h2>Now is full</h2>
+      <h2>{error?.message}</h2>
       <p>Swap out one of these to make room.</p>
       <div className="picker-list">
-        {(now ?? []).map((item) => (
+        {error?.now?.map((item) => (
           <button
             key={item.id}
             type="button"

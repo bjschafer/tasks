@@ -114,27 +114,6 @@ h2 {
   gap: 8px;
 }
 
-.review-entry-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: -8px 0 16px;
-}
-
-.recent-review-entry {
-  min-height: var(--tap-min);
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .cap-badge {
   background: var(--surface-raised);
   border: 1px solid var(--border);
@@ -144,8 +123,6 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
-/* Sits opposite the screen title, where Now keeps its cap badge. Quiet by
-   default: it is a view preference, not an action. */
 .sort-select {
   font-size: 0.875em;
   padding: 6px 10px;
@@ -1460,32 +1437,7 @@ dialog.picker-dialog::backdrop {
   color: var(--text-dim);
 }
 
-/* ---- Now: stale, timer, focus, settings ---- */
-
-/* The cap badge is a real button now (opens Now settings); this restores
-   its original quiet look over the plain-button and .secondary rules. */
-button.cap-badge.secondary {
-  background: var(--surface-raised);
-  padding: 4px 12px;
-  min-height: auto;
-  border-radius: 999px;
-}
-
-.badge-stale {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--danger-text);
-}
-
-.item-stale-line {
-  margin: 0;
-  font-size: 0.875em;
-  color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+/* Now: focus and Look timer */
 .badge-focus {
   background: var(--accent);
   color: var(--accent-text);

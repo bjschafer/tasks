@@ -114,9 +114,13 @@ test("the backlog filter survives opening an item and coming back", async ({ pag
   await mineChip.click();
   await expect(page.locator(".item-card", { hasText: anyone })).toHaveCount(0);
 
-  await page.locator(".item-card", { hasText: mine }).getByRole("link", { name: mine }).click();
+  const card = page.locator(".item-card", { hasText: mine });
+  await expect(card).toBeVisible();
+  await expect(card).not.toContainText("ago");
+  await card.getByRole("link", { name: mine }).click();
   await expect(page.getByRole("heading", { name: mine, level: 1 })).toBeVisible();
-  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.locator(".timeline-time")).toContainText("ago");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
 
   await expect(mineChip).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".item-card", { hasText: anyone })).toHaveCount(0);

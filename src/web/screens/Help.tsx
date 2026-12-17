@@ -11,11 +11,9 @@ export function Help() {
       <section>
         <h2>The idea</h2>
         <p>
-          Everything starts in the <strong>Backlog</strong>. When you decide to actually do
-          something, you <strong>add it to Now</strong>. Now is the only list you look at day to
-          day, and it is small on purpose: it holds at most five things per person. Finish something
-          and it is <strong>done</strong>. Change your mind and put it aside in the backlog, or{" "}
-          <strong>drop</strong> it.
+          Everything starts in the <strong>Backlog</strong>. Choose what to work on by adding it to{" "}
+          <strong>Now</strong>. Now holds up to five things per person by default. It can also be
+          empty. Open it, take a look and leave without having to make a decision.
         </p>
         <p>
           The rules below are enforced by the server, not by this screen. If a button refuses to do
@@ -36,12 +34,12 @@ export function Help() {
             promise.
           </li>
           <li>
-            <strong>Now is capped.</strong> When your Now is full, adding one more thing asks you to
-            put something else aside in the backlog.
+            <strong>Now is capped.</strong> If you try to add something when Now is full, you’ll see
+            the count and can choose an item to swap out or cancel.
           </li>
           <li>
-            Tap the cap badge (the "n/5" in the corner) to open the Now settings: how many items
-            fit, and how many quiet days pass before an item is ready for a check-in.
+            Open <strong>Settings</strong> on Now to change the check-in interval. Members can also
+            change how many items fit.
           </li>
         </ul>
       </section>
@@ -82,9 +80,9 @@ export function Help() {
       <section>
         <h2>Checking in on Now</h2>
         <p>
-          An item with no activity for a few days (three by default) becomes ready for a check-in.
-          The card says so where it sits, and <Link to="/review">Review</Link> puts it first, ahead
-          of anything else waiting.
+          Now and Backlog cards show due dates, not how old an item is. After a few quiet days
+          (three by default), a Now item is ready for a check-in. Open the item to see its last
+          activity, or choose <strong>Check-ins</strong> in <Link to="/review">Review</Link>.
         </p>
         <p>
           The question is simply <strong>Still relevant?</strong> Keep it in Now, put it aside with
@@ -96,36 +94,38 @@ export function Help() {
       <section>
         <h2>Doing one thing</h2>
         <p>
-          Pin one item in Now as the thing you are doing right now. It sits at the top of the list,
-          in its own slot, so there is never a question of what you meant to be working on. The pin
-          clears itself the moment that item leaves Now.
+          Choose <strong>Work on this</strong> or start a Look to pin it under{" "}
+          <strong>Doing</strong>. The other items stay tucked away until you want them.{" "}
+          <strong>Leave focus</strong> clears the pin but keeps the item in Now. It doesn’t pause a
+          Look. <strong>Put aside</strong>
+          sends the item back to the backlog and asks why.
         </p>
       </section>
 
       <section>
         <h2>Review</h2>
         <p>
-          The <Link to="/review">Review</Link> screen offers three decisions at a time, then a clean
+          The <Link to="/review">Review</Link> tab offers three decisions at a time, then a clean
           choice to go to Now or review three more. Leaving never changes items you have not seen.
-          Recent captures and check-ins are separate modes, and a <strong>Mine / Anyone</strong>
+          Recent captures and Check-ins are separate modes, and a <strong>Mine / Anyone</strong>
           chip switches between what is yours and everyone's. For a backlog item, you can keep it
           for later, <strong>add it to Now</strong>, turn it into a <strong>look</strong>,{" "}
           <strong>split</strong> it, or <strong>drop</strong> it. Keeping it is recorded and the
           item will not come back for a week. Due and overdue dates stay visible while you decide.
         </p>
         <p>
-          <strong>Bring back</strong> lets you choose a day for a backlog item to return to
-          Check-ins. Until then it stays searchable in the backlog without appearing in Review. This
-          follows the item if it is reassigned and does not change its due date or put it on the
-          household calendar.
+          <strong>Bring back</strong> lets you choose a day for a backlog item to return to Review's
+          Check-ins mode. Until then it stays searchable in the backlog without appearing in Review.
+          This follows the item if it is reassigned and does not change its due date or put it on
+          the household calendar.
         </p>
       </section>
 
       <section>
         <h2>Due dates and the calendar</h2>
         <p>
-          A due date is just a date. It sorts the backlog and shows up in the daily digest, and it
-          does nothing to the shared calendar on its own.
+          A due date appears on the item and lets you sort the backlog. It does not put anything on
+          the shared calendar on its own.
         </p>
         <p>
           The calendar is for the few things the whole household needs to see at a time. Open an
@@ -164,11 +164,11 @@ export function Help() {
       <section>
         <h2>Adding things quickly</h2>
         <p>
-          Use Capture from Now or the <Link to="/add">Add</Link> screen. Write the title on the
-          first line and keep writing if you want to add a note. Unfinished captures stay on this
-          device for your account until you save or discard them. On Android, install this app from
-          the browser menu and it shows up as a share target. On iPhone, the Tasks shortcut does the
-          same from the share sheet or Siri.
+          Use <strong>Capture</strong> in the Now header or the <Link to="/add">Add</Link> screen.
+          Write the title on the first line and keep writing if you want to add a note. Unfinished
+          captures stay on this device for your account until you save or discard them. On Android,
+          install this app from the browser menu and it shows up as a share target. On iPhone, the
+          Tasks shortcut does the same from the share sheet or Siri.
         </p>
       </section>
 
@@ -199,10 +199,9 @@ export function Help() {
       <section>
         <h2>Patterns</h2>
         <p>
-          <Link to="/patterns">Patterns</Link> is the only place the log gets read back: how long
-          things sit in Now, how often Now fills up, why items get sent back, how backlog items age.
-          It is worth a look after a month, not a day; day to day, none of it should change what you
-          do.
+          <Link to="/patterns">Patterns</Link> shows how long things sit in Now, how often Now fills
+          up, why items get sent back, how backlog items age. It is worth a look after a month, not
+          a day; day to day, none of it should change what you do.
         </p>
       </section>
     </div>

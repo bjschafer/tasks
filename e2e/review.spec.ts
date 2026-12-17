@@ -95,7 +95,7 @@ test("the Mine/Anyone chips switch the review queue", async ({ page, request }) 
   await api(request, `/items/${created.id}/keep`, { method: "POST" });
 });
 
-test("Now opens recent capture sorting and Keep for later advances it", async ({
+test("the Review tab opens recent capture sorting and Keep for later advances it", async ({
   page,
   request,
 }) => {
@@ -106,9 +106,8 @@ test("Now opens recent capture sorting and Keep for later advances it", async ({
   });
 
   await page.goto("/");
-  const entry = page.getByRole("link", { name: /Sort recent captures/ });
-  await expect(entry).toBeVisible();
-  await expect(page.getByRole("link", { name: /Check in on ready items/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Sort recent captures/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Check in on ready items/ })).toHaveCount(0);
 
   let recentCalls = 0;
   await page.route("**/api/v1/review/next?**", (route) => {
@@ -126,7 +125,9 @@ test("Now opens recent capture sorting and Keep for later advances it", async ({
     });
   });
 
-  await entry.click();
+  await page.getByRole("link", { name: "Review", exact: true }).click();
+  await expect(page).toHaveURL(/\/review$/);
+  await page.getByRole("link", { name: "Recent captures" }).click();
   await expect(page).toHaveURL(/\/review\/recent$/);
   await expect(page.getByRole("link", { name: "Recent captures" })).toHaveAttribute(
     "aria-current",

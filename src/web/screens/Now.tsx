@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DemoteReason, Item, RepeatInput, SpawnInput } from "../../shared/api";
 import { FOCUS_ITEM_PREF } from "../../shared/api";
 import { useApp } from "../App";
-import { completeItem, demoteItem, getItems, reviewNext, startItem } from "../api";
+import { completeItem, demoteItem, getItems, startItem } from "../api";
 import { CaptureForm } from "../components/CaptureForm";
 import { CompleteDialog } from "../components/CompleteDialog";
 import { ItemCard } from "../components/ItemCard";
@@ -10,14 +10,12 @@ import { LookTimer } from "../components/LookTimer";
 import { NowSettingsDialog } from "../components/NowSettingsDialog";
 import { ReasonPicker } from "../components/ReasonPicker";
 import { usePolling } from "../hooks";
-import { Link, useRouter } from "../router";
+import { useRouter } from "../router";
 
 export function Now() {
   const { me, refreshMe, reportError, setPref } = useApp();
   const { route } = useRouter();
-  const { data, loading, refetch } = usePolling(() => getItems({ view: "now" }), []);
-  const { data: recentReview } = usePolling(() => reviewNext("me", "recent"), []);
-  const { data: agingReview } = usePolling(() => reviewNext("me", "aging"), []);
+  const { data, loading, error, refetch } = usePolling(() => getItems({ view: "now" }), []);
   const [demoteTarget, setDemoteTarget] = useState<Item | null>(null);
   const [completeTarget, setCompleteTarget] = useState<Item | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -134,7 +132,6 @@ export function Now() {
         item={displayItem}
         selected={route.name === "item" && route.id === item.id}
         focused={isFocused}
-        showStale
         extra={
           displayItem.is_look ? (
             <LookTimer
@@ -201,7 +198,6 @@ export function Now() {
         <div className="now-header-actions">
           <button
             type="button"
-            className="secondary"
             aria-expanded={captureOpen}
             onClick={() => setCaptureOpen((open) => !open)}
           >
@@ -209,36 +205,32 @@ export function Now() {
           </button>
           <button
             type="button"
-            className="cap-badge secondary"
+            className="secondary"
             aria-label="Now settings"
             onClick={() => setSettingsOpen(true)}
           >
-            {me.now_count}/{me.now_cap}
+            Settings
           </button>
         </div>
       </header>
-      <div className="review-entry-list">
-        <Link to="/review/recent" className="recent-review-entry">
-          <span>Sort recent captures</span>
-          {recentReview && <span className="cap-badge">{recentReview.remaining}</span>}
-        </Link>
-        <Link to="/review" className="recent-review-entry">
-          <span>Check in on ready items</span>
-          {agingReview && <span className="cap-badge">{agingReview.remaining}</span>}
-        </Link>
-      </div>
       {captureOpen && (
         <section className="now-capture" aria-label="Capture a thought">
           <CaptureForm key={me.email} />
         </section>
       )}
       {loading && items.length === 0 && <p className="empty-state">Loading…</p>}
-      {!loading && items.length === 0 && (
-        <p className="empty-state">
-          Nothing in Now. Add something from the <Link to="/backlog">backlog</Link>, or read{" "}
-          <Link to="/help">how this works</Link>.
-        </p>
-      )}
+      {!loading &&
+        items.length === 0 &&
+        (error ? (
+          <div className="empty-state">
+            <p>Could not load Now.</p>
+            <button type="button" className="secondary" onClick={refetch}>
+              Retry
+            </button>
+          </div>
+        ) : (
+          <p className="empty-state">Nothing picked.</p>
+        ))}
       {focused && (
         <>
           <h2 className="now-section-heading">Doing</h2>
@@ -246,7 +238,10 @@ export function Now() {
         </>
       )}
       {!focused && rest.length > 0 && (
-        <ul className="item-list">{rest.map((item) => renderCard(item, false))}</ul>
+        <>
+          <h2 className="now-section-heading">I chose to work on</h2>
+          <ul className="item-list">{rest.map((item) => renderCard(item, false))}</ul>
+        </>
       )}
       {focused && rest.length > 0 && (
         <>

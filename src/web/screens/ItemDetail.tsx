@@ -18,6 +18,7 @@ import {
   demoteItem,
   dropItem,
   getItem,
+  getItems,
   patchItem,
   removeFromCalendar,
   restoreItem,
@@ -89,7 +90,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
 
   const load = useCallback(() => {
     getItem(id)
-      .then((d) => {
+      .then(async (d) => {
         setDetail(d);
         setTitle(d.title);
         setNote(d.note);
@@ -99,6 +100,16 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         setDueTime(split.time);
         setHasTime(split.hasTime);
         setShared(d.scope === "all");
+
+        // Only the assignee's Now view carries the server's check-in status.
+        if (d.state !== "now") return;
+        const { items } = await getItems({ view: "now", assignee: d.assignee });
+        const item = items.find((i) => i.id === d.id);
+        if (item?.stale) {
+          setDetail((current) =>
+            current === d ? { ...d, stale: true, touched_at: item.touched_at } : current,
+          );
+        }
       })
       .catch((err: unknown) => reportError(err));
   }, [id, reportError]);
@@ -268,6 +279,12 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
           <dt>Visible to</dt>
           <dd>{detail.scope === "all" ? "Tony too" : "The household"}</dd>
         </div>
+        {detail.stale && (
+          <div className="wide">
+            <dt>Ready for a check-in</dt>
+            <dd>Last activity {relativeTime(detail.touched_at ?? detail.updated_at)}</dd>
+          </div>
+        )}
         {detail.is_look && (
           <div className="wide">
             <dt>Type</dt>
@@ -430,7 +447,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         title="Pick a size to add to Now"
       />
       <SwapDialog
-        now={promote.swapTarget?.now ?? null}
+        error={promote.swapTarget?.error ?? null}
         onSelect={promote.chooseSwap}
         onClose={promote.cancel}
       />
