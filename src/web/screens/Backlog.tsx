@@ -147,7 +147,7 @@ export function Backlog() {
 
   return (
     <div className="screen">
-      <header className="screen-header">
+      <header className="screen-header backlog-header">
         <h1>Backlog</h1>
         <select
           className="sort-select"
@@ -161,30 +161,30 @@ export function Backlog() {
             </option>
           ))}
         </select>
+        {filter === "ideas" ? (
+          <div className="add-form">
+            <input
+              type="search"
+              aria-label="Search backlog"
+              placeholder="Search ideas and notes"
+              value={ideaSearch}
+              onChange={(e) => setIdeaSearch(e.target.value)}
+            />
+          </div>
+        ) : (
+          <form className="add-form" onSubmit={handleAdd}>
+            <input
+              value={addTitle}
+              onChange={(e) => setAddTitle(e.target.value)}
+              placeholder="Add an item"
+              aria-label="New item title"
+            />
+            <button type="submit" disabled={adding}>
+              Add
+            </button>
+          </form>
+        )}
       </header>
-      {filter === "ideas" ? (
-        <div className="add-form">
-          <input
-            type="search"
-            aria-label="Search backlog"
-            placeholder="Search ideas and notes"
-            value={ideaSearch}
-            onChange={(e) => setIdeaSearch(e.target.value)}
-          />
-        </div>
-      ) : (
-        <form className="add-form" onSubmit={handleAdd}>
-          <input
-            value={addTitle}
-            onChange={(e) => setAddTitle(e.target.value)}
-            placeholder="Add an item"
-            aria-label="New item title"
-          />
-          <button type="submit" disabled={adding}>
-            Add
-          </button>
-        </form>
-      )}
       <div className="chip-row">
         <button
           type="button"

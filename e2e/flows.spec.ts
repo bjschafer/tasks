@@ -267,26 +267,21 @@ test("the backlog sort reorders the list and survives a reload", async ({ page, 
   await api(request, "/items", { method: "POST", data: { title: newer, source: "web" } });
 
   const sort = page.getByLabel("Sort the backlog");
-  const titles = page.locator(".item-card .item-title");
-  const order = async () => {
-    const all = await titles.allInnerTexts();
-    return all.filter((t) => t === older || t === newer);
-  };
+  const titles = page.getByText(new RegExp(`^Sort (older|newer) ${stamp}$`));
 
   await page.goto("/backlog");
-  await expect(titles.filter({ hasText: newer })).toBeVisible();
-  expect(await order()).toEqual([older, newer]);
+  await expect(titles).toHaveText([older, newer]);
 
   await sort.selectOption("newest");
-  await expect.poll(order).toEqual([newer, older]);
+  await expect(titles).toHaveText([newer, older]);
 
   // The choice is a pref on the user, not screen state.
   await page.reload();
   await expect(sort).toHaveValue("newest");
-  await expect.poll(order).toEqual([newer, older]);
+  await expect(titles).toHaveText([newer, older]);
 
   await sort.selectOption("oldest");
-  await expect.poll(order).toEqual([older, newer]);
+  await expect(titles).toHaveText([older, newer]);
 });
 
 test.describe("wide screens", () => {

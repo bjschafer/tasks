@@ -27,28 +27,28 @@ export function ItemCard({ item, actions, selected, focused, extra }: Props) {
       aria-current={selected ? "true" : undefined}
     >
       <div className="item-card-main">
-        <Link to={`/items/${item.id}`} className="item-title">
-          {item.title}
+        <Link to={`/items/${item.id}`} className="item-title" aria-label={item.title}>
+          <span className="item-title-text">{item.title}</span>
+          <span className="item-meta">
+            <span className="item-owner">{owner}</span>
+            {(item.intent !== "idea" || item.size) && <span>{sizeLabel(item.size)}</span>}
+            {item.is_look && <span className="badge-look">Look</span>}
+            {item.intent === "idea" && <span>Idea</span>}
+            {me.role === "member" && item.scope === "all" && <span>Shared</span>}
+            {item.calendar_uid && <span>Calendar</span>}
+            {due && (
+              <span className={`badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}>
+                {due.text}
+              </span>
+            )}
+            {finished && (
+              <span>
+                {item.state === "done" ? "Completed" : "Dropped"}{" "}
+                {relativeTime(item.completed_at ?? item.updated_at)}
+              </span>
+            )}
+          </span>
         </Link>
-        <div className="item-meta">
-          <span className="item-owner">{owner}</span>
-          {(item.intent !== "idea" || item.size) && <span>{sizeLabel(item.size)}</span>}
-          {item.is_look && <span className="badge-look">Look</span>}
-          {item.intent === "idea" && <span>Idea</span>}
-          {me.role === "member" && item.scope === "all" && <span>Shared</span>}
-          {item.calendar_uid && <span>Calendar</span>}
-          {due && (
-            <span className={`badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}>
-              {due.text}
-            </span>
-          )}
-          {finished && (
-            <span>
-              {item.state === "done" ? "Completed" : "Dropped"}{" "}
-              {relativeTime(item.completed_at ?? item.updated_at)}
-            </span>
-          )}
-        </div>
         {item.is_look && !finished && !item.started_at && (
           <p className="look-rule">15 minutes, then write down what you found.</p>
         )}
