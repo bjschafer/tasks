@@ -1,9 +1,9 @@
 import type { FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { Item, Size } from "../../shared/api";
-import { ANYONE, SIZES } from "../../shared/api";
+import { SIZES } from "../../shared/api";
 import { useApp } from "../App";
-import { ApiRequestError, createItem } from "../api";
+import { createItem } from "../api";
 import {
   clearCaptureDraft,
   emptyCaptureDraft,
@@ -31,35 +31,27 @@ function initialState(email: string): InitialState {
   const saved = loadCaptureDraft(email);
   const sharedText = captureTextFromShare(window.location.search);
   if (!sharedText) return { draft: saved, pendingShare: null, importedShare: false };
-  if (hasCaptureDraft(saved, email)) {
+  if (hasCaptureDraft(saved)) {
     return { draft: saved, pendingShare: sharedText, importedShare: false };
   }
   return {
-    draft: { ...emptyCaptureDraft(email), text: sharedText, source: "share" },
+    draft: { ...emptyCaptureDraft(), text: sharedText, source: "share" },
     pendingShare: null,
     importedShare: true,
   };
 }
 
-function hasExtraDetails(draft: CaptureDraft, email: string): boolean {
-  return (
-    draft.idea ||
-    draft.note.trim().length > 0 ||
-    draft.assignee !== email ||
-    draft.size !== "" ||
-    draft.dueDate !== "" ||
-    draft.shared ||
-    draft.onCalendar
-  );
+function hasExtraDetails(draft: CaptureDraft): boolean {
+  return draft.idea || draft.note.trim().length > 0 || draft.size !== "" || draft.dueDate !== "";
 }
 
 export function CaptureForm({ onSaved }: Props) {
-  const { me, users, reportError } = useApp();
+  const { me, reportError } = useApp();
   const toast = useToast();
   const [initial] = useState(() => initialState(me.email));
   const [draft, setDraft] = useState(initial.draft);
   const [pendingShare, setPendingShare] = useState(initial.pendingShare);
-  const [detailsOpen, setDetailsOpen] = useState(() => hasExtraDetails(initial.draft, me.email));
+  const [detailsOpen, setDetailsOpen] = useState(() => hasExtraDetails(initial.draft));
   const [submitting, setSubmitting] = useState(false);
   const textArea = useRef<HTMLTextAreaElement>(null);
 
@@ -84,7 +76,7 @@ export function CaptureForm({ onSaved }: Props) {
         source: "share",
       }));
     } else if (choice === "replace") {
-      setDraft({ ...emptyCaptureDraft(me.email), text: pendingShare, source: "share" });
+      setDraft({ ...emptyCaptureDraft(), text: pendingShare, source: "share" });
       setDetailsOpen(false);
     }
     setPendingShare(null);
@@ -93,16 +85,16 @@ export function CaptureForm({ onSaved }: Props) {
 
   const discard = () => {
     clearCaptureDraft(me.email);
-    setDraft(emptyCaptureDraft(me.email));
+    setDraft(emptyCaptureDraft());
     setDetailsOpen(false);
     textArea.current?.focus();
   };
 
-  const finishSaved = (item: Item | undefined, calendarFailed: boolean) => {
+  const finishSaved = (item: Item | undefined) => {
     clearCaptureDraft(me.email);
-    setDraft(emptyCaptureDraft(me.email));
+    setDraft(emptyCaptureDraft());
     setDetailsOpen(false);
-    if (!calendarFailed) toast.show("Saved to the backlog.");
+    toast.show("Saved to the backlog.");
     onSaved?.(item);
     window.setTimeout(() => textArea.current?.focus(), 0);
   };
@@ -123,27 +115,19 @@ export function CaptureForm({ onSaved }: Props) {
         intent: draft.idea ? "idea" : undefined,
         title: parsed.title,
         note: mergeCaptureNotes(parsed.note, draft.note),
-        assignee: draft.assignee,
         size: draft.size === "" ? null : draft.size,
         due_at: draft.dueDate || undefined,
-        calendar: draft.dueDate ? draft.onCalendar : undefined,
-        scope: draft.shared ? "all" : "household",
         source: draft.source,
       });
-      finishSaved(item, false);
+      finishSaved(item);
     } catch (err) {
       reportError(err);
-      // The item exists even though the optional calendar write failed. Clear
-      // the draft so a retry cannot create the same capture a second time.
-      if (err instanceof ApiRequestError && err.code === "calendar_failed") {
-        finishSaved(err.body.item, true);
-      }
     } finally {
       setSubmitting(false);
     }
   };
 
-  const dirty = hasCaptureDraft(draft, me.email);
+  const dirty = hasCaptureDraft(draft);
 
   return (
     <form className="capture-form" onSubmit={(e) => void handleSubmit(e)}>
@@ -205,20 +189,6 @@ export function CaptureForm({ onSaved }: Props) {
             />
           </label>
           <label>
-            For
-            <select value={draft.assignee} onChange={(e) => update("assignee", e.target.value)}>
-              <option value={me.email}>Me</option>
-              <option value={ANYONE}>Anyone</option>
-              {users
-                .filter((u) => u.email !== me.email)
-                .map((u) => (
-                  <option key={u.email} value={u.email}>
-                    {u.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
             Size
             <select
               value={draft.size}
@@ -242,35 +212,8 @@ export function CaptureForm({ onSaved }: Props) {
               />
             </label>
           )}
-          {draft.dueDate && (
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={draft.onCalendar}
-                onChange={(e) => update("onCalendar", e.target.checked)}
-              />
-              Also put it on the household calendar
-            </label>
-          )}
-          {me.role === "member" && (
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={draft.shared}
-                onChange={(e) => update("shared", e.target.checked)}
-              />
-              Share with Tony
-            </label>
-          )}
         </div>
       </details>
-      {draft.idea && (
-        <p className="picker-hint">
-          {me.role === "member" && !draft.shared
-            ? "Visible to household members."
-            : "Visible to household members and guests."}
-        </p>
-      )}
       <div className="capture-actions">
         {dirty && (
           <button type="button" className="secondary" onClick={discard}>

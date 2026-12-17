@@ -15,7 +15,7 @@ export function Attention({ dates, compact, onRetry }: Props) {
   const [expanded, setExpanded] = useState(false);
   if (typeof dates === "string") {
     return (
-      <section className="attention attention-heading" aria-label="Personal dates">
+      <section className="attention attention-heading" aria-label="Dates">
         {dates === "checking" ? (
           <p>Checking dates…</p>
         ) : (
@@ -41,12 +41,12 @@ export function Attention({ dates, compact, onRetry }: Props) {
         ? "Show all"
         : "About dates";
   return (
-    <section className="attention" aria-label="Personal dates">
+    <section className="attention" aria-label="Dates">
       <div className="attention-heading">
         {due.length ? (
           <h2>{collapsed ? `${due.length} due` : "Due"} in the next 24 hours or overdue</h2>
         ) : (
-          <p>No personal Tasks due in the next 24 hours or overdue.</p>
+          <p>No Tasks due in the next 24 hours or overdue.</p>
         )}
         <button
           type="button"
@@ -101,9 +101,8 @@ export function Attention({ dates, compact, onRetry }: Props) {
         </>
       )}
       {expanded && (
-        <p className="attention-scope">
-          Open items assigned to you in Now and Backlog. For Anyone and other people’s items, see{" "}
-          <Link to="/backlog">Backlog</Link>. This doesn’t check your calendar.
+        <p className="attention-caption">
+          Open items across Now and <Link to="/backlog">Backlog</Link>.
         </p>
       )}
     </section>

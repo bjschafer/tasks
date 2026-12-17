@@ -1,5 +1,5 @@
 import { DEFAULT_NOW_STALE_DAYS, NOW_STALE_DAYS_PREF, type Item } from "../shared/api";
-import { getUserRow, type UserRow } from "./db";
+import type { UserRow } from "./db";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -8,14 +8,6 @@ export function staleDaysFor(user: UserRow): number {
   const v = user.prefs[NOW_STALE_DAYS_PREF];
   if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 30) return v;
   return DEFAULT_NOW_STALE_DAYS;
-}
-
-/** staleDaysFor, but for a caller that only has the assignee's email (a Now
- * item's assignee is always a user, per R2). Falls back to the default when
- * the row can't be found, which should not happen in practice. */
-export async function staleDaysForAssignee(env: Env, assigneeEmail: string): Promise<number> {
-  const row = await getUserRow(env, assigneeEmail);
-  return row ? staleDaysFor(row) : DEFAULT_NOW_STALE_DAYS;
 }
 
 /**

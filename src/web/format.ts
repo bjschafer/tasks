@@ -2,7 +2,7 @@
  * Human-readable labels for the enums in src/shared/api.ts, plus small
  * date/time helpers. Kept dependency-free (no date library).
  */
-import type { DemoteReason, ErrorCode, ItemEvent, Notification, Size } from "../shared/api";
+import type { DemoteReason, ErrorCode, ItemEvent, Size } from "../shared/api";
 
 const SIZE_LABELS: Record<Size, string> = {
   "15m": "15 minutes",
@@ -21,7 +21,6 @@ const REASON_LABELS: Record<DemoteReason, string> = {
   not_today: "Not today",
   wrong_size: "Wrong size",
   swapped: "Swapped out",
-  reassigned: "Reassigned",
 };
 
 export function reasonLabel(reason: DemoteReason): string {
@@ -145,16 +144,12 @@ export function ageDays(iso: string): number {
 }
 
 const ERROR_MESSAGES: Record<ErrorCode, string> = {
-  needs_claim: "This item needs a person before it can go to Now.",
   needs_size: "This item needs a size before it can go to Now.",
   needs_reason: "Pick a reason to continue.",
   needs_found: "Say what you found before completing a look.",
-  needs_due: "Give this item a date before putting it on the calendar.",
   now_full: "Now is full.",
   invalid_transition: "That action is not allowed for this item right now.",
-  forbidden_scope: "You do not have access to that item.",
   not_found: "That item could not be found.",
-  calendar_failed: "Saved, but the calendar update failed.",
   ai_failed: "Could not get suggestions right now.",
   bad_request: "That request was not valid.",
   unauthorized: "You are not signed in.",
@@ -191,9 +186,9 @@ export function describeEvent(evt: ItemEvent): string {
       return `Edited: ${Array.isArray(changed) ? changed.join(", ") : "fields changed"}`;
     }
     case "claimed":
-      return `Claimed from ${payloadString(p, "from") ?? "anyone"}`;
+      return "Claimed";
     case "reassigned":
-      return `Reassigned from ${payloadString(p, "from") ?? "?"} to ${payloadString(p, "to") ?? "?"}`;
+      return "Reassigned";
     case "marked_look":
       return "Marked as a look";
     case "unmarked_look":
@@ -233,7 +228,7 @@ export function describeEvent(evt: ItemEvent): string {
     case "calendar_deleted":
       return "Calendar event removed";
     case "calendar_error":
-      return `Calendar error: ${payloadString(p, "message") ?? "unknown"}`;
+      return "Calendar error";
     case "promote_rejected":
       return "Could not add to Now: Now was full";
     case "reviewed":
@@ -249,23 +244,4 @@ export function describeEvent(evt: ItemEvent): string {
     default:
       return evt.type;
   }
-}
-
-/**
- * Plain-language row for the inbox (spec §14.5): who did what to your item.
- * `reason` picks the verb family, the event's own type only breaks the tie
- * within it (completed vs. dropped both mean "finished").
- *
- * Returned in two parts rather than one string: an item title reads as part
- * of the sentence otherwise ("Jackie finished Book the dentist"), so the
- * screen sets it apart.
- */
-export function notificationParts(
-  n: Notification,
-  personName: (email: string) => string,
-): { lead: string; title: string } {
-  const actor = personName(n.event.actor);
-  const verb =
-    n.reason === "assigned" ? "assigned you" : n.event.type === "dropped" ? "dropped" : "finished";
-  return { lead: `${actor} ${verb}`, title: n.item.title };
 }

@@ -1,8 +1,8 @@
 ## What this is
 
-A shared household task list with a strict, server-enforced process model. `spec.md` is the source of truth for behaviour: data model, the ten rules (§5), event types (§6), the API (§7), and the acceptance checks (§13). When code and spec disagree, the spec wins unless the user says otherwise.
+A personal, single-user task list with a strict, server-enforced process model. `spec.md` is the source of truth for behaviour: data model, the rules (§5), event types (§6), the API (§7), and the acceptance checks (§13). When code and spec disagree, the spec wins unless the user says otherwise.
 
-One Cloudflare Worker serves both the Hono API (`src/worker`, mounted at `/api/v1`) and the React PWA (`src/web`, built to static assets). D1 is the only store. Auth is Cloudflare Access in front of the whole hostname; the Worker validates the Access JWT itself and never talks to the IdP.
+One Cloudflare Worker serves both the Hono API (`src/worker`, mounted at `/api/v1`) and the React PWA (`src/web`, built to static assets). D1 is the only store. Auth is Cloudflare Access in front of the whole hostname; the Worker validates the Access JWT itself, never talks to the IdP, and accepts only `OWNER_EMAIL` (service tokens act as that owner).
 
 ## Commands
 
@@ -29,7 +29,7 @@ bun run cf-typegen     # regenerate worker-configuration.d.ts after wrangler.jso
 
 ```text
 src/shared/api.ts   the API contract types; the only file both halves import
-src/worker/         Hono app: auth, rules, handlers, calendar write-through, stats
+src/worker/         Hono app: auth, rules, handlers, digest push, stats
 src/web/            React PWA: Now / Backlog / Review screens, polling, share target
 migrations/         D1 migrations (wrangler d1 migrations)
 test/               route tests against the Worker in Miniflare
@@ -40,9 +40,9 @@ e2e/                playwright specs (*.spec.ts) driving the real UI on :5173
 
 - **Every process rule lives in the Worker.** The frontend never pre-validates a rule the API enforces; it renders the API's error codes (spec §7.3). This is what lets a second frontend inherit everything.
 - **Item update and its event row go in one D1 batch.** No transition without an `item_events` row.
-- **Calendar write-through is synchronous** and happens after the D1 write; failure returns `calendar_failed` with the saved item. Never `ctx.waitUntil` it.
+- **Push is best-effort.** It carries only the daily digest, is sent inside `ctx.waitUntil`, and a failure never fails anything.
 - **No new columns on `items`** (spec §12). New per-item data goes in event `payload` or user `prefs` first.
-- Auth fails closed: `DEV_ACTOR` is honoured only from `.dev.vars`, never from `wrangler.jsonc`.
+- Auth fails closed: any identity other than `OWNER_EMAIL` gets 403, and `DEV_ACTOR` is honoured only from `.dev.vars`, never from `wrangler.jsonc`.
 - **Workers AI only drafts.** `POST /ai/draft-items` writes nothing; drafted items are created through the normal endpoints (complete, split, `POST /items`) after the user confirms them. Tests stub the model with `setModelRunner` (`src/worker/ai.ts`).
 
 ## Conventions

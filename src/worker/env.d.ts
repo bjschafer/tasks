@@ -6,11 +6,8 @@
 // `Cloudflare.Env` (used by cloudflare:test); augment both so the binding is
 // visible from worker code (`Env`) and from tests (`Cloudflare.Env`).
 interface Env {
-  FASTMAIL_USER?: string;
-  FASTMAIL_APP_PASSWORD?: string;
-  FASTMAIL_CALENDAR_URL?: string;
   DEV_ACTOR?: string;
-  // Web push (spec §14.6). All three unset means push is off.
+  // Web push (spec §14). All three unset means push is off.
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
@@ -18,9 +15,6 @@ interface Env {
 
 declare namespace Cloudflare {
   interface Env {
-    FASTMAIL_USER?: string;
-    FASTMAIL_APP_PASSWORD?: string;
-    FASTMAIL_CALENDAR_URL?: string;
     DEV_ACTOR?: string;
     VAPID_PUBLIC_KEY?: string;
     VAPID_PRIVATE_KEY?: string;

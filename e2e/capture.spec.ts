@@ -47,8 +47,6 @@ test("captures paragraphs and stays ready for another thought", async ({ page, r
       title: first,
       note: "First paragraph.\n\nSecond paragraph.",
       state: "backlog",
-      assignee: "braxton@cmdcentral.xyz",
-      scope: "household",
     });
   await expect.poll(() => backlogItem(request, second)).toMatchObject({ title: second, note: "" });
 });
@@ -82,10 +80,7 @@ test("restores a draft after navigation and reload until it is discarded", async
   await expect(page.getByRole("textbox", { name: "Thought", exact: true })).toHaveValue("");
 });
 
-test("keeps a failed capture draft and clears a calendar partial success", async ({
-  page,
-  request,
-}) => {
+test("keeps a failed capture draft", async ({ page }) => {
   const failed = `Failed capture ${Date.now()}`;
   let failOnce = true;
   await page.route("**/api/v1/items", async (route) => {
@@ -103,32 +98,6 @@ test("keeps a failed capture draft and clears a calendar partial success", async
   await page.reload();
   await expect(page.getByLabel("Thought")).toHaveValue(failed);
   await page.getByRole("button", { name: "Discard", exact: true }).click();
-
-  const partial = `Partial calendar ${Date.now()}`;
-  let createCalls = 0;
-  await page.unroute("**/api/v1/items");
-  await page.route("**/api/v1/items", async (route) => {
-    if (route.request().method() !== "POST") {
-      await route.continue();
-      return;
-    }
-    createCalls += 1;
-    const response = await route.fetch();
-    const item = (await response.json()) as Item;
-    await route.fulfill({
-      status: 409,
-      json: { error: "calendar_failed", message: "Test calendar failure", item },
-    });
-  });
-
-  await page.getByLabel("Thought").fill(partial);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(/Saved, but the calendar update failed/)).toBeVisible();
-  await expect(page.getByLabel("Thought")).toHaveValue("");
-  await page.reload();
-  await expect(page.getByLabel("Thought")).toHaveValue("");
-  expect(createCalls).toBe(1);
-  await expect.poll(() => backlogItem(request, partial)).toMatchObject({ title: partial });
 });
 
 test("preserves share fields and asks before replacing a stored draft", async ({

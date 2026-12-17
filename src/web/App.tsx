@@ -7,10 +7,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { ANYONE } from "../shared/api";
-import type { Me, UserSummary } from "../shared/api";
-import { ApiRequestError, getMe, getNotifications, getUsers, patchMe } from "./api";
-import { useMediaQuery, usePolling } from "./hooks";
+import type { Me } from "../shared/api";
+import { ApiRequestError, getMe, patchMe } from "./api";
+import { useMediaQuery } from "./hooks";
 import { Nav } from "./components/Nav";
 import { ToastProvider, useToast } from "./components/Toast";
 import { describeError } from "./format";
@@ -19,7 +18,6 @@ import { listPath, RouterProvider, useRouter } from "./router";
 import { Backlog } from "./screens/Backlog";
 import { Done } from "./screens/Done";
 import { Help } from "./screens/Help";
-import { Inbox } from "./screens/Inbox";
 import { ItemDetail } from "./screens/ItemDetail";
 import { Now } from "./screens/Now";
 import { Patterns } from "./screens/Patterns";
@@ -28,10 +26,6 @@ import { Review } from "./screens/Review";
 
 interface AppContextValue {
   me: Me;
-  /** Everyone the API says this user may assign to (members: all, guests: self). */
-  users: UserSummary[];
-  /** Display name for an assignee email, or "Anyone". Falls back to the email. */
-  personName: (email: string) => string;
   refreshMe: () => void;
   /**
    * Writes one key of the user's prefs (spec §10: prefs drive layout). The
@@ -41,10 +35,6 @@ interface AppContextValue {
    */
   setPref: (key: string, value: unknown) => Promise<boolean>;
   reportError: (err: unknown) => void;
-  /** Unread notification count, polled every 30s and on focus (spec §10). */
-  unread: number;
-  /** Zeroes the badge immediately after the Inbox screen posts /notifications/seen. */
-  zeroUnread: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -63,7 +53,6 @@ const TITLES: Record<Route["name"], string> = {
   patterns: "Patterns",
   item: "Item",
   add: "Quick add",
-  inbox: "Inbox",
   help: "How this works",
   "not-found": "Not found",
 };
@@ -169,8 +158,6 @@ function Screens() {
       return <Patterns />;
     case "add":
       return <QuickAdd />;
-    case "inbox":
-      return <Inbox />;
     case "help":
       return <Help />;
     default:
@@ -181,15 +168,13 @@ function Screens() {
 function Shell() {
   const toast = useToast();
   const [me, setMe] = useState<Me | null>(null);
-  const [users, setUsers] = useState<UserSummary[]>([]);
   const [unauthorized, setUnauthorized] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
   const loadMe = useCallback(() => {
-    Promise.all([getMe(), getUsers()])
-      .then(([m, u]) => {
+    getMe()
+      .then((m) => {
         setMe(m);
-        setUsers(u.users);
         setUnauthorized(false);
         setLoadError(false);
       })
@@ -206,31 +191,11 @@ function Shell() {
     loadMe();
   }, [loadMe]);
 
-  // Polled once here rather than per-screen, so the nav badge stays live no
-  // matter which screen is on top (spec §14.5). `unread` is a copy of the
-  // poll's count rather than the poll data itself, so the Inbox screen can
-  // zero it locally the moment it posts /notifications/seen instead of
-  // waiting up to 30s for the next poll to confirm it.
-  const { data: notifData } = usePolling(
-    () => (me ? getNotifications(1) : Promise.resolve(null)),
-    [me?.email],
-  );
-  const [unread, setUnread] = useState(0);
-  useEffect(() => {
-    if (notifData) setUnread(notifData.unread);
-  }, [notifData]);
-  const zeroUnread = useCallback(() => setUnread(0), []);
-
   const reportError = useCallback(
     (err: unknown) => {
       if (err instanceof ApiRequestError) {
         if (err.status === 401 || err.status === 403) {
           setUnauthorized(true);
-          return;
-        }
-        // The item write already succeeded; the calendar side just failed. Not a blocking error.
-        if (err.code === "calendar_failed") {
-          toast.show(`Saved, but the calendar update failed: ${err.message}`);
           return;
         }
         toast.show(describeError(err.code, err.message));
@@ -263,20 +228,9 @@ function Shell() {
     [me, reportError],
   );
 
-  const personName = useCallback(
-    (email: string) => {
-      if (email === ANYONE) return "Anyone";
-      return users.find((u) => u.email === email)?.name ?? email;
-    },
-    [users],
-  );
-
   const appContextValue = useMemo<AppContextValue | null>(
-    () =>
-      me
-        ? { me, users, personName, refreshMe: loadMe, setPref, reportError, unread, zeroUnread }
-        : null,
-    [me, users, personName, loadMe, setPref, reportError, unread, zeroUnread],
+    () => (me ? { me, refreshMe: loadMe, setPref, reportError } : null),
+    [me, loadMe, setPref, reportError],
   );
 
   if (unauthorized) {

@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import type { DemoteReason, StatsBucket, StatsCounts, StatsResponse } from "../../shared/api";
 import { DEMOTE_REASONS } from "../../shared/api";
-import { useApp } from "../App";
 import { getStats } from "../api";
 import { minutesLabel, reasonLabel } from "../format";
 import { usePolling } from "../hooks";
@@ -54,14 +53,8 @@ function pct(rate: number): string {
   return `${Math.round(rate * 100)}%`;
 }
 
-/** Whose bucket is selected: the household total, or one person's. */
-type Who = "everyone" | string;
-
 export function Patterns() {
-  const { me, users, personName } = useApp();
   const [days, setDays] = useState<StatsWindow>(30);
-  const [who, setWho] = useState<Who>("everyone");
-  const isMember = me.role === "member";
 
   const { data, loading } = usePolling(
     () => Promise.all([getStats(7), getStats(30)]).then(([seven, thirty]) => ({ seven, thirty })),
@@ -69,11 +62,7 @@ export function Patterns() {
   );
 
   const response: StatsResponse | undefined = days === 7 ? data?.seven : data?.thirty;
-
-  // Guests only ever see their own numbers; a member can pick anyone via the chip row.
-  const selectedEmail = isMember ? (who === "everyone" ? null : who) : me.email;
-  const rawBucket = selectedEmail ? response?.per_user[selectedEmail] : response;
-  const bucket = useMemo(() => normaliseBucket(rawBucket), [rawBucket]);
+  const bucket = useMemo(() => normaliseBucket(response), [response]);
   const total = countTotal(bucket.counts);
 
   const maxReason = Math.max(1, ...DEMOTE_REASONS.map((r) => bucket.demote_reasons[r]));
@@ -98,30 +87,6 @@ export function Patterns() {
           </button>
         ))}
       </div>
-
-      {isMember && (
-        <div className="chip-row">
-          <button
-            type="button"
-            className={who === "everyone" ? "chip active" : "chip"}
-            aria-pressed={who === "everyone"}
-            onClick={() => setWho("everyone")}
-          >
-            Everyone
-          </button>
-          {users.map((u) => (
-            <button
-              key={u.email}
-              type="button"
-              className={who === u.email ? "chip active" : "chip"}
-              aria-pressed={who === u.email}
-              onClick={() => setWho(u.email)}
-            >
-              {personName(u.email)}
-            </button>
-          ))}
-        </div>
-      )}
 
       {loading && !data && <p className="empty-state">Loading…</p>}
 

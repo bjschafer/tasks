@@ -1,39 +1,28 @@
 import {
-  ANYONE,
-  DEFAULT_NOW_STALE_DAYS,
   SIZES,
   type CreateItemBody,
   type CreateSource,
   type Item,
   type ItemIntent,
   type PatchItemBody,
-  type Scope,
 } from "../shared/api";
-import { writeThroughCalendar } from "./calendar";
 import {
   type AppContext,
   type ItemRow,
   CURRENT_INTENT,
   eventInsert,
   getItemRow,
-  getUserRow,
-  getVisibleItemRow,
   mapEvent,
   mapItem,
   parseJsonBody,
+  requireItemRow,
   requiredParam,
 } from "./db";
-import { ApiError, badRequest, invalidTransition, needsDue, notFound } from "./errors";
+import { ApiError, badRequest, invalidTransition, notFound } from "./errors";
 import { newId } from "./ids";
-import { notifyTargets } from "./notifications";
 import { attachNowMeta, staleDaysFor } from "./now-meta";
-import { sendPushTo } from "./push";
 import { attachActiveResurface } from "./resurfacing";
 
-const SCOPES: readonly Scope[] = ["household", "all"];
-/** The item fields a VEVENT carries (spec §8), so an edit to one of them has
- * to be rewritten to the calendar. */
-const CALENDAR_FIELDS: readonly string[] = ["title", "note", "due_at"];
 const CREATE_SOURCES: readonly CreateSource[] = ["web", "shortcut", "share"];
 const IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -52,63 +41,9 @@ function validateIntent(intent: ItemIntent | undefined) {
 }
 
 function checkIdeaFields(body: CreateItemBody | PatchItemBody) {
-  if (
-    body.due_at != null ||
-    ("calendar" in body && body.calendar === true) ||
-    ("state" in body && body.state === "now")
-  ) {
-    throw invalidTransition(
-      "Choose a task for a due date, calendar event or Now. Ideas stay in Backlog.",
-    );
+  if (body.due_at != null || ("state" in body && body.state === "now")) {
+    throw invalidTransition("Choose a task for a due date or Now. Ideas stay in Backlog.");
   }
-}
-
-/** Throws calendar_failed (spec §7.3) if the write-through fails, otherwise
- * returns the (possibly calendar_uid-updated) item. */
-async function syncCalendar(
-  env: Env,
-  item: Item,
-  actor: string,
-  action: "put" | "delete",
-): Promise<Item> {
-  const result = await writeThroughCalendar(env, item, actor, action);
-  if (result.failed) {
-    throw new ApiError(409, "calendar_failed", result.message ?? "calendar write failed", {
-      item: result.item,
-    });
-  }
-  return result.item;
-}
-
-/** R9: put an item on the shared calendar. The VEVENT needs a date, and an
- * item nobody is going to do does not belong on it. */
-export async function addToCalendar(c: AppContext): Promise<Response> {
-  const env = c.env;
-  const user = c.get("user");
-  const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
-
-  if (row.state !== "backlog" && row.state !== "now") {
-    throw invalidTransition("item is not in backlog or now");
-  }
-  if (row.intent === "idea")
-    throw invalidTransition("Make it a task before adding it to the calendar.");
-  if (!row.due_at) throw needsDue();
-
-  return c.json(await syncCalendar(env, mapItem(row), user.email, "put"));
-}
-
-/** R9: take an item off the calendar. A no-op if it was never on one. */
-export async function removeFromCalendar(c: AppContext): Promise<Response> {
-  const env = c.env;
-  const user = c.get("user");
-  const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
-
-  const item = mapItem(row);
-  if (!item.calendar_uid) return c.json(item);
-
-  return c.json(await syncCalendar(env, item, user.email, "delete"));
 }
 
 export async function createItem(c: AppContext): Promise<Response> {
@@ -125,10 +60,6 @@ export async function createItem(c: AppContext): Promise<Response> {
   if (body.intent === "idea") checkIdeaFields(body);
   const note = typeof body.note === "string" ? body.note : "";
 
-  const scope: Scope =
-    user.role === "guest" ? "all" : body.scope !== undefined ? body.scope : "household";
-  if (!SCOPES.includes(scope)) throw badRequest("invalid scope");
-
   const isLook = body.is_look === true;
   let size: Item["size"] = null;
   if (isLook) {
@@ -143,16 +74,6 @@ export async function createItem(c: AppContext): Promise<Response> {
     if (!isValidDueAt(body.due_at)) throw badRequest("invalid due_at");
     dueAt = body.due_at;
   }
-
-  // R9: the calendar is opt-in. Checked before the insert so a create that
-  // cannot go on the calendar writes nothing at all.
-  const onCalendar = body.calendar === true;
-  if (onCalendar && !dueAt) throw needsDue();
-
-  const assignee =
-    typeof body.assignee === "string" && body.assignee.trim()
-      ? body.assignee.trim().toLowerCase()
-      : user.email;
 
   let source: CreateSource = kind === "service" ? "shortcut" : "web";
   if (body.source !== undefined) {
@@ -170,43 +91,23 @@ export async function createItem(c: AppContext): Promise<Response> {
       .first<{ item_id: string; created_at: string }>();
     if (existing && Date.now() - Date.parse(existing.created_at) < IDEMPOTENCY_WINDOW_MS) {
       const row = await getItemRow(env, existing.item_id);
-      if (row) {
-        if (user.role === "guest" && row.scope !== "all") throw notFound();
-        return c.json(mapItem(row), 200);
-      }
+      if (row) return c.json(mapItem(row), 200);
     }
   }
 
   const id = newId();
   const now = new Date().toISOString();
 
-  // Recorded only when the item was captured for someone other than the
-  // actor (spec §6): this is what makes a notification a pure function of
-  // the event stream, so a later reassignment off of 'anyone' doesn't
-  // retroactively look like the creation was for that person.
   const createdPayload: Record<string, unknown> = { source };
   if (body.intent === "idea") createdPayload.intent = "idea";
   if (dueAt) createdPayload.due_at = dueAt;
-  if (assignee !== user.email && assignee !== ANYONE) createdPayload.assignee = assignee;
 
   const statements = [
     env.DB.prepare(
       `INSERT INTO items
-        (id, title, note, state, assignee, scope, is_look, size, due_at, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      id,
-      body.title.trim(),
-      note,
-      assignee,
-      scope,
-      isLook ? 1 : 0,
-      size,
-      dueAt,
-      user.email,
-      now,
-      now,
-    ),
+        (id, title, note, state, is_look, size, due_at, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, body.title.trim(), note, isLook ? 1 : 0, size, dueAt, user.email, now, now),
     eventInsert(env, {
       id: newId(),
       item_id: id,
@@ -227,27 +128,7 @@ export async function createItem(c: AppContext): Promise<Response> {
 
   const row = await getItemRow(env, id);
   if (!row) throw new ApiError(500, "internal", "item vanished after insert");
-  let item = mapItem(row);
-
-  // Phase 2 push (spec §14.3): assignment only, best-effort, after the batch.
-  const target = notifyTargets(
-    { type: "created", actor: user.email, payload: createdPayload },
-    user.email,
-  );
-  if (target) {
-    sendPushTo(env, c.executionCtx, target, {
-      title: user.name,
-      body: item.title,
-      url: `/items/${item.id}`,
-      tag: item.id,
-    });
-  }
-
-  if (onCalendar) {
-    item = await syncCalendar(env, item, user.email, "put");
-  }
-
-  return c.json(item, 201);
+  return c.json(mapItem(row), 201);
 }
 
 const VIEW_ORDER: Record<string, string> = {
@@ -279,17 +160,6 @@ export async function listItems(c: AppContext): Promise<Response> {
     params.push(thirtyDaysAgo);
   }
 
-  let assigneeParam = c.req.query("assignee");
-  if (!assigneeParam && view === "now") assigneeParam = "me";
-  let assigneeValue: string | undefined;
-  if (assigneeParam) {
-    assigneeValue = assigneeParam === "me" ? user.email : assigneeParam.toLowerCase();
-    conditions.push("assignee = ?");
-    params.push(assigneeValue);
-  }
-
-  if (user.role === "guest") conditions.push("scope = 'all'");
-
   const since = c.req.query("since");
   if (since) {
     conditions.push("updated_at > ?");
@@ -306,13 +176,7 @@ export async function listItems(c: AppContext): Promise<Response> {
   // The done screen shows why something was dropped, and that lives in the
   // event, not on the row (spec §12).
   if (view === "done") await attachDropReasons(env, items);
-  if (view === "now" && items.length > 0) {
-    // Every Now item shares the assignee param (R2: 'anyone' never reaches
-    // now), so one prefs lookup covers the whole page.
-    const assigneeUser = assigneeValue ? await getUserRow(env, assigneeValue) : null;
-    const staleDays = assigneeUser ? staleDaysFor(assigneeUser) : DEFAULT_NOW_STALE_DAYS;
-    await attachNowMeta(env, items, staleDays);
-  }
+  if (view === "now") await attachNowMeta(env, items, staleDaysFor(user));
   return c.json({ items });
 }
 
@@ -343,9 +207,8 @@ async function attachDropReasons(env: Env, items: Item[]): Promise<void> {
 
 export async function getItem(c: AppContext): Promise<Response> {
   const env = c.env;
-  const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
 
   const { results } = await env.DB.prepare(
     "SELECT * FROM item_events WHERE item_id = ? ORDER BY at DESC, rowid DESC LIMIT 20",
@@ -369,7 +232,7 @@ export async function patchItem(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
   const body = await parseJsonBody<PatchItemBody>(c);
 
   validateIntent(body.intent);
@@ -378,8 +241,8 @@ export async function patchItem(c: AppContext): Promise<Response> {
   }
   const converting = body.intent !== undefined && body.intent !== row.intent;
   if ((body.intent ?? row.intent) === "idea") {
-    if (row.due_at || row.calendar_uid) {
-      throw invalidTransition("Remove the due date and calendar event before making this an idea.");
+    if (row.due_at) {
+      throw invalidTransition("Remove the due date before making this an idea.");
     }
     checkIdeaFields(body);
   }
@@ -409,18 +272,6 @@ export async function patchItem(c: AppContext): Promise<Response> {
       changed.push("note");
       sets.push("note = ?");
       params.push(body.note);
-    }
-  }
-
-  if (body.scope !== undefined) {
-    if (!SCOPES.includes(body.scope)) throw badRequest("invalid scope");
-    if (user.role === "guest" && body.scope !== "all") {
-      throw new ApiError(409, "forbidden_scope", "guests cannot change scope away from all");
-    }
-    if (body.scope !== row.scope) {
-      changed.push("scope");
-      sets.push("scope = ?");
-      params.push(body.scope);
     }
   }
 
@@ -460,7 +311,7 @@ export async function patchItem(c: AppContext): Promise<Response> {
     params.push(row.intent);
   }
   if (converting) {
-    where += " AND state = 'backlog' AND due_at IS NULL AND calendar_uid IS NULL";
+    where += " AND state = 'backlog' AND due_at IS NULL";
   }
   const statements = [
     env.DB.prepare(`UPDATE items SET ${sets.join(", ")} WHERE ${where}`).bind(...params),
@@ -503,18 +354,5 @@ export async function patchItem(c: AppContext): Promise<Response> {
 
   const updated = await getItemRow(env, id);
   if (!updated) throw notFound();
-  let item = mapItem(updated);
-
-  // R9: edits only reach the calendar for an item already on it, and only for
-  // the fields the VEVENT carries. Clearing the date takes it off, since there
-  // is no VEVENT without one.
-  if (row.calendar_uid) {
-    if (changed.includes("due_at") && !newDueAt) {
-      item = await syncCalendar(env, item, user.email, "delete");
-    } else if (changed.some((field) => CALENDAR_FIELDS.includes(field))) {
-      item = await syncCalendar(env, item, user.email, "put");
-    }
-  }
-
-  return c.json(item);
+  return c.json(mapItem(updated));
 }

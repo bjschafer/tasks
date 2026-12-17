@@ -2,9 +2,8 @@ import type { Item, ResurfaceSchedule, ScheduleResurfaceBody } from "../shared/a
 import {
   type AppContext,
   type ItemRow,
-  type UserRow,
   eventInsert,
-  getVisibleItemRow,
+  requireItemRow,
   mapItem,
   parseJsonBody,
   requiredParam,
@@ -137,17 +136,12 @@ export async function activeResurfaceForItem(
   return row ? parseSchedule(row.payload) : null;
 }
 
-/** Active schedules belonging to one backlog queue, keyed by item id. */
+/** Active schedules on backlog items, keyed by item id. */
 export async function activeResurfacesForBacklog(
   env: Env,
-  user: UserRow,
-  assignee: string,
 ): Promise<Map<string, ResurfaceSchedule>> {
-  const where = ["items.state = 'backlog'", "items.assignee = ?"];
-  const params: unknown[] = [assignee];
-  if (user.role === "guest") where.push("items.scope = 'all'");
-  const { results } = await env.DB.prepare(latestScheduleSql(where.join(" AND ")))
-    .bind(...bindDecisionTypes(params))
+  const { results } = await env.DB.prepare(latestScheduleSql("items.state = 'backlog'"))
+    .bind(...bindDecisionTypes([]))
     .all<ScheduleRow>();
   const schedules = new Map<string, ResurfaceSchedule>();
   for (const row of results) {
@@ -165,7 +159,7 @@ export async function scheduleResurface(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
   if (row.state !== "backlog") throw invalidTransition("only backlog items can be scheduled");
 
   const body = await parseJsonBody<ScheduleResurfaceBody>(c);
@@ -199,7 +193,7 @@ export async function cancelResurface(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
   if (row.state !== "backlog") throw invalidTransition("only backlog items can be scheduled");
 
   const current = await activeResurfaceForItem(env, id);

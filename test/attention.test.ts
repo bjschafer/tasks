@@ -1,20 +1,15 @@
 import { env } from "cloudflare:test";
-import type { AttentionResponse, CreateItemBody, Item, ItemsResponse } from "../src/shared/api";
-import { attentionForUser } from "../src/worker/attention";
-import { getUserRow } from "../src/worker/db";
+import type { AttentionResponse, CreateItemBody, Item } from "../src/shared/api";
+import { attention as attentionAt } from "../src/worker/attention";
 import { describe, expect, it } from "vitest";
-import { api, as, calendarCalls } from "./helpers";
-
-const BRAXTON = "braxton@cmdcentral.xyz";
-const JACKIE = "jacqueline.schafer@cmdcentral.xyz";
-const ANTHONY = "anthony@tmaggio.net"; // seeded guest
+import { api, as, OWNER } from "./helpers";
 
 const NOW = Date.parse("2026-12-16T12:00:00.000Z");
 const CUTOFF = "2026-12-17T12:00:00.000Z";
 const HOUR = 60 * 60 * 1000;
 
 async function create(overrides: Partial<CreateItemBody> = {}): Promise<Item> {
-  const response = await api("POST", "/items", { title: "thing", ...overrides }, await as(BRAXTON));
+  const response = await api("POST", "/items", { title: "thing", ...overrides }, await as(OWNER));
   expect(response.status).toBe(201);
   return (await response.json()) as Item;
 }
@@ -28,17 +23,13 @@ async function schedule(id: string, date: string, timeZone = "America/Chicago"):
     "POST",
     `/items/${id}/resurface`,
     { date, time_zone: timeZone },
-    await as(BRAXTON),
+    await as(OWNER),
   );
   expect(response.status).toBe(200);
 }
 
-async function attention(email = BRAXTON, now = NOW): Promise<AttentionResponse> {
-  // Users are seeded on first authenticated sight.
-  await api("GET", "/me", undefined, await as(email));
-  const user = await getUserRow(env, email);
-  if (!user) throw new Error(`no user ${email}`);
-  return attentionForUser(env, user, now);
+async function attention(now = NOW): Promise<AttentionResponse> {
+  return attentionAt(env, now);
 }
 
 const dueIds = (r: AttentionResponse) => r.due.map((row) => row.id);
@@ -48,7 +39,7 @@ describe("GET /attention", () => {
   it("returns the authenticated actor's rows with a server timestamp", async () => {
     const item = await create({ title: "soon", due_at: new Date(Date.now() + HOUR).toISOString() });
     const before = Date.now();
-    const response = await api("GET", "/attention", undefined, await as(BRAXTON));
+    const response = await api("GET", "/attention", undefined, await as(OWNER));
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const body = (await response.json()) as AttentionResponse;
@@ -92,7 +83,7 @@ describe("due window", () => {
     });
   });
 
-  it("treats a date-only due date as UTC midnight and needs no calendar event", async () => {
+  it("treats a date-only due date as UTC midnight", async () => {
     const today = await withDue("2026-12-17", { title: "tomorrow" });
     const beyond = await withDue("2026-12-18", { title: "day after" });
     const past = await withDue("2026-12-15", { title: "yesterday" });
@@ -101,13 +92,12 @@ describe("due window", () => {
     expect(dueIds(result)).toEqual([past.id, today.id]);
     expect(dueIds(result)).not.toContain(beyond.id);
     expect(result.due.map((row) => row.due_at)).toEqual(["2026-12-15", "2026-12-17"]);
-    expect(calendarCalls).toHaveLength(0);
   });
 
   it("covers backlog and focused Now items even after a check-in", async () => {
     const backlog = await withDue("2026-12-16T13:00:00Z", { title: "backlog" });
     const now = await withDue("2026-12-16T14:00:00Z", { title: "now", size: "1h" });
-    const headers = await as(BRAXTON);
+    const headers = await as(OWNER);
     expect((await api("POST", `/items/${now.id}/promote`, {}, headers)).status).toBe(200);
     expect((await api("PATCH", "/me", { prefs: { focus_item: now.id } }, headers)).status).toBe(
       200,
@@ -165,14 +155,12 @@ describe("returning", () => {
     expect(returningIds(await attention())).toEqual([item.id]);
 
     await schedule(item.id, "2026-12-17", "Asia/Tokyo"); // 2026-12-16T15:00Z
-    expect(returningIds(await attention(BRAXTON, NOW))).toEqual([]);
-    const arrived = await attention(BRAXTON, Date.parse("2026-12-16T15:00:00.000Z"));
+    expect(returningIds(await attention(NOW))).toEqual([]);
+    const arrived = await attention(Date.parse("2026-12-16T15:00:00.000Z"));
     expect(arrived.returning).toEqual([
       { id: item.id, title: "moved zone", resurface_at: "2026-12-16T15:00:00.000Z" },
     ]);
-    expect(returningIds(await attention(BRAXTON, Date.parse("2026-12-16T14:59:59.999Z")))).toEqual(
-      [],
-    );
+    expect(returningIds(await attention(Date.parse("2026-12-16T14:59:59.999Z")))).toEqual([]);
   });
 
   it("drops a canceled schedule", async () => {
@@ -180,12 +168,7 @@ describe("returning", () => {
     await schedule(item.id, "2026-12-01");
     expect(returningIds(await attention())).toEqual([item.id]);
 
-    const canceled = await api(
-      "DELETE",
-      `/items/${item.id}/resurface`,
-      undefined,
-      await as(BRAXTON),
-    );
+    const canceled = await api("DELETE", `/items/${item.id}/resurface`, undefined, await as(OWNER));
     expect(canceled.status).toBe(200);
     expect(returningIds(await attention())).toEqual([]);
   });
@@ -193,75 +176,12 @@ describe("returning", () => {
   it("is consumed by a decision on the item", async () => {
     const item = await create({ title: "decided" });
     await schedule(item.id, "2026-12-01");
-    await api("POST", `/items/${item.id}/keep`, undefined, await as(BRAXTON));
+    await api("POST", `/items/${item.id}/keep`, undefined, await as(OWNER));
     expect(returningIds(await attention())).toEqual([]);
   });
 });
 
 describe("eligibility", () => {
-  it("excludes other people's items and unclaimed Anyone items", async () => {
-    const hers = await withDue("2026-12-16T18:00:00Z", { title: "hers", assignee: JACKIE });
-    const anyone = await withDue("2026-12-16T18:00:00Z", {
-      title: "up for grabs",
-      assignee: "anyone",
-    });
-    const herReturn = await create({ title: "her return", assignee: JACKIE });
-    const anyoneReturn = await create({ title: "anyone return", assignee: "anyone" });
-    await schedule(herReturn.id, "2026-12-01");
-    await schedule(anyoneReturn.id, "2026-12-01");
-
-    const mine = await attention(BRAXTON);
-    expect(mine).toMatchObject({ due: [], returning: [] });
-    expect(dueIds(await attention(JACKIE))).toEqual([hers.id]);
-    expect(returningIds(await attention(JACKIE))).toEqual([herReturn.id]);
-
-    // Still discoverable in the shared backlog.
-    const backlog = await api("GET", "/items?view=backlog", undefined, await as(BRAXTON));
-    const titles = ((await backlog.json()) as ItemsResponse).items.map((i) => i.title);
-    expect(titles).toContain(anyone.title);
-
-    // Claiming makes it personal.
-    await api("POST", `/items/${anyone.id}/claim`, undefined, await as(BRAXTON));
-    expect(dueIds(await attention(BRAXTON))).toEqual([anyone.id]);
-  });
-
-  it("follows reassignment in both directions", async () => {
-    const item = await withDue("2026-12-16T18:00:00Z", { title: "handed over" });
-    const returning = await create({ title: "handed return" });
-    await schedule(returning.id, "2026-12-01");
-    expect(dueIds(await attention(BRAXTON))).toEqual([item.id]);
-
-    const headers = await as(BRAXTON);
-    const responses = await Promise.all(
-      [item, returning].map(({ id }) =>
-        api("POST", `/items/${id}/reassign`, { to: JACKIE }, headers),
-      ),
-    );
-    expect(responses.map((r) => r.status)).toEqual([200, 200]);
-    expect(await attention(BRAXTON)).toMatchObject({ due: [], returning: [] });
-    expect(dueIds(await attention(JACKIE))).toEqual([item.id]);
-    expect(returningIds(await attention(JACKIE))).toEqual([returning.id]);
-  });
-
-  it("hides household items from a guest even when assigned to them", async () => {
-    const hidden = await withDue("2026-12-16T18:00:00Z", {
-      title: "household for guest",
-      assignee: ANTHONY,
-    });
-    const hiddenReturn = await create({ title: "hidden return", assignee: ANTHONY });
-    await schedule(hiddenReturn.id, "2026-12-01");
-    const visible = await withDue("2026-12-16T19:00:00Z", {
-      title: "shared for guest",
-      assignee: ANTHONY,
-      scope: "all",
-    });
-
-    const guest = await attention(ANTHONY);
-    expect(dueIds(guest)).toEqual([visible.id]);
-    expect(dueIds(guest)).not.toContain(hidden.id);
-    expect(guest.returning).toEqual([]);
-  });
-
   it("excludes completed and dropped items, due or returning", async () => {
     const done = await withDue("2026-12-16T18:00:00Z", { title: "finished" });
     const dropped = await withDue("2026-12-16T18:00:00Z", { title: "abandoned" });
@@ -270,7 +190,7 @@ describe("eligibility", () => {
     await schedule(doneReturn.id, "2026-12-01");
     await schedule(droppedReturn.id, "2026-12-01");
 
-    const headers = await as(BRAXTON);
+    const headers = await as(OWNER);
     const responses = await Promise.all([
       api("POST", `/items/${done.id}/complete`, {}, headers),
       api("POST", `/items/${dropped.id}/drop`, {}, headers),
@@ -286,7 +206,7 @@ describe("age alone", () => {
   it("produces no rows for 41 untouched items after 30 days", async () => {
     const old = new Date(NOW - 30 * 24 * HOUR).toISOString();
     const stale = await create({ title: "stale now", size: "15m" });
-    const promoted = await api("POST", `/items/${stale.id}/promote`, {}, await as(BRAXTON));
+    const promoted = await api("POST", `/items/${stale.id}/promote`, {}, await as(OWNER));
     expect(promoted.status).toBe(200);
     await Promise.all(Array.from({ length: 40 }, (_, i) => create({ title: `backlog ${i}` })));
     await env.DB.batch([
@@ -314,13 +234,12 @@ describe("reads", () => {
     });
     const before = await snapshot();
 
-    const response = await api("GET", "/attention", undefined, await as(BRAXTON));
+    const response = await api("GET", "/attention", undefined, await as(OWNER));
     expect(response.status).toBe(200);
     expect(await attention()).toMatchObject({
       due: [{ id: due.id }],
       returning: [{ id: back.id }],
     });
     expect(await snapshot()).toEqual(before);
-    expect(calendarCalls).toHaveLength(0);
   });
 });

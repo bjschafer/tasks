@@ -1,5 +1,4 @@
 import {
-  ANYONE,
   DEMOTE_REASONS,
   SIZES,
   type CompleteBody,
@@ -7,29 +6,23 @@ import {
   type DropBody,
   type Item,
   type PromoteBody,
-  type ReassignBody,
   type RepeatInput,
   type SpawnInput,
   type SplitBody,
 } from "../shared/api";
-import { writeThroughCalendar } from "./calendar";
 import {
   type AppContext,
   type ItemRow,
   eventInsert,
   getItemRow,
-  getUserRow,
-  isKnownEmail,
-  getVisibleItemRow,
   mapItem,
   parseJsonBody,
+  requireItemRow,
   requiredParam,
 } from "./db";
 import { ApiError, badRequest, invalidTransition, notFound } from "./errors";
 import { newId } from "./ids";
-import { notifyTargets } from "./notifications";
-import { attachNowMeta, staleDaysForAssignee } from "./now-meta";
-import { sendPushTo } from "./push";
+import { attachNowMeta, staleDaysFor } from "./now-meta";
 
 async function reload(env: Env, id: string): Promise<Item> {
   const row = await getItemRow(env, id);
@@ -59,8 +52,6 @@ function insertSpawnedItem(
   input: SpawnInput,
   opts: {
     id: string;
-    assignee: string;
-    scope: string;
     spawnedFrom: string;
     actor: string;
     now: string;
@@ -68,14 +59,12 @@ function insertSpawnedItem(
 ): D1PreparedStatement {
   return env.DB.prepare(
     `INSERT INTO items
-      (id, title, note, state, assignee, scope, is_look, size, spawned_from, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, 'backlog', ?, ?, 0, ?, ?, ?, ?, ?)`,
+      (id, title, note, state, is_look, size, spawned_from, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, 'backlog', 0, ?, ?, ?, ?, ?)`,
   ).bind(
     opts.id,
     input.title,
     input.note ?? "",
-    opts.assignee,
-    opts.scope,
     input.size,
     opts.spawnedFrom,
     opts.actor,
@@ -85,7 +74,7 @@ function insertSpawnedItem(
 }
 
 /** Inserts the backlog copy made by complete's `repeat` (spec §7.2): same
- * title/note/size/is_look/assignee/scope as `row`, due on `dueAt`. */
+ * title/note/size/is_look as `row`, due on `dueAt`. */
 function insertRepeatedItem(
   env: Env,
   row: ItemRow,
@@ -93,14 +82,12 @@ function insertRepeatedItem(
 ): D1PreparedStatement {
   return env.DB.prepare(
     `INSERT INTO items
-      (id, title, note, state, assignee, scope, is_look, size, due_at, spawned_from, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, title, note, state, is_look, size, due_at, spawned_from, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(
     opts.id,
     row.title,
     row.note,
-    row.assignee,
-    row.scope,
     row.is_look,
     row.size,
     opts.dueAt,
@@ -118,115 +105,11 @@ function addDaysAsDate(fromIso: string, days: number): string {
   return shifted.toISOString().slice(0, 10);
 }
 
-export async function claim(c: AppContext): Promise<Response> {
-  const env = c.env;
-  const user = c.get("user");
-  const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
-
-  if (row.assignee !== ANYONE) {
-    throw invalidTransition("item is not unassigned");
-  }
-
-  const now = new Date().toISOString();
-  await env.DB.batch([
-    env.DB.prepare("UPDATE items SET assignee = ?, updated_at = ? WHERE id = ?").bind(
-      user.email,
-      now,
-      id,
-    ),
-    eventInsert(env, {
-      id: newId(),
-      item_id: id,
-      type: "claimed",
-      actor: user.email,
-      at: now,
-      payload: { from: ANYONE },
-    }),
-  ]);
-
-  return c.json(await reload(env, id));
-}
-
-export async function reassign(c: AppContext): Promise<Response> {
-  const env = c.env;
-  const user = c.get("user");
-  const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
-  const body = await parseJsonBody<ReassignBody>(c);
-
-  const to = typeof body.to === "string" ? body.to.trim().toLowerCase() : "";
-  if (!to) throw badRequest("to is required");
-  if (to !== ANYONE) {
-    if (!(await isKnownEmail(env, to))) throw badRequest("unknown target");
-  }
-
-  if (row.state === "done" || row.state === "dropped") {
-    throw invalidTransition("item is done or dropped");
-  }
-
-  if (user.role === "guest" && to !== ANYONE && to !== user.email) {
-    throw new ApiError(403, "forbidden_scope", "guests can only reassign to themselves or anyone");
-  }
-
-  const now = new Date().toISOString();
-  const wasNow = row.state === "now";
-  const newState = wasNow ? "backlog" : row.state;
-
-  const statements = [
-    env.DB.prepare("UPDATE items SET assignee = ?, state = ?, updated_at = ? WHERE id = ?").bind(
-      to,
-      newState,
-      now,
-      id,
-    ),
-  ];
-  if (wasNow) {
-    statements.push(
-      eventInsert(env, {
-        id: newId(),
-        item_id: id,
-        type: "demoted",
-        actor: user.email,
-        at: now,
-        payload: { reason: "reassigned" },
-      }),
-    );
-  }
-  statements.push(
-    eventInsert(env, {
-      id: newId(),
-      item_id: id,
-      type: "reassigned",
-      actor: user.email,
-      at: now,
-      payload: { from: row.assignee, to },
-    }),
-  );
-  await env.DB.batch(statements);
-
-  // Phase 2 push (spec §14.3): assignment only, best-effort, after the batch.
-  const target = notifyTargets(
-    { type: "reassigned", actor: user.email, payload: { from: row.assignee, to } },
-    row.created_by,
-  );
-  if (target) {
-    sendPushTo(env, c.executionCtx, target, {
-      title: user.name,
-      body: row.title,
-      url: `/items/${id}`,
-      tag: id,
-    });
-  }
-
-  return c.json(await reload(env, id));
-}
-
 async function setLook(c: AppContext, mark: boolean): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
 
   if (row.state !== "backlog" && row.state !== "now") {
     throw invalidTransition("item is not in backlog or now");
@@ -263,7 +146,7 @@ export async function keep(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
 
   if (row.state !== "backlog" && row.state !== "now") {
     throw invalidTransition("item is not in backlog or now");
@@ -290,7 +173,7 @@ export async function start(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
 
   if (row.state !== "now") throw invalidTransition("item is not in now");
 
@@ -308,7 +191,7 @@ export async function start(c: AppContext): Promise<Response> {
   ]);
 
   const item = await reload(env, id);
-  await attachNowMeta(env, [item], await staleDaysForAssignee(env, row.assignee));
+  await attachNowMeta(env, [item], staleDaysFor(user));
   return c.json(item);
 }
 
@@ -316,20 +199,16 @@ export async function promote(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
   const body = await parseJsonBody<PromoteBody>(c);
 
   if (row.state !== "backlog") throw invalidTransition("item is not in backlog");
-  if (row.assignee === ANYONE) throw new ApiError(409, "needs_claim", "item has no assignee");
   if (!row.size && !row.is_look) throw new ApiError(409, "needs_size", "item has no size");
 
-  const assigneeUser = await getUserRow(env, row.assignee);
-  const cap = assigneeUser?.now_cap ?? 5;
+  const cap = user.now_cap;
   const { results: nowRows } = await env.DB.prepare(
-    "SELECT * FROM items WHERE state = 'now' AND assignee = ?",
-  )
-    .bind(row.assignee)
-    .all<ItemRow>();
+    "SELECT * FROM items WHERE state = 'now'",
+  ).all<ItemRow>();
 
   const now = new Date().toISOString();
   const statements: D1PreparedStatement[] = [];
@@ -399,10 +278,8 @@ export async function promote(c: AppContext): Promise<Response> {
 
   const item = await reload(env, id);
   const { results: nowAfter } = await env.DB.prepare(
-    "SELECT * FROM items WHERE state = 'now' AND assignee = ? ORDER BY promoted_at ASC",
-  )
-    .bind(row.assignee)
-    .all<ItemRow>();
+    "SELECT * FROM items WHERE state = 'now' ORDER BY promoted_at ASC",
+  ).all<ItemRow>();
 
   return c.json({ item, now: nowAfter.map(mapItem) });
 }
@@ -411,7 +288,7 @@ export async function demote(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
   const body = await parseJsonBody<DemoteBody>(c);
 
   if (row.state !== "now") throw invalidTransition("item is not in now");
@@ -439,7 +316,7 @@ export async function complete(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
   const body = await parseJsonBody<CompleteBody>(c);
 
   if (row.state !== "now" && row.state !== "backlog") {
@@ -496,8 +373,6 @@ export async function complete(c: AppContext): Promise<Response> {
     statements.push(
       insertSpawnedItem(env, input, {
         id: spawnId,
-        assignee: user.email,
-        scope: row.scope,
         spawnedFrom: id,
         actor: user.email,
         now,
@@ -544,18 +419,7 @@ export async function complete(c: AppContext): Promise<Response> {
   if (spawnIds.length) {
     response.spawned = await Promise.all(spawnIds.map((sid) => reload(env, sid)));
   }
-  if (repeatId) {
-    // R9: the copy goes on the calendar only if the completed item was on it.
-    // That write follows drop's rule, not create's (spec §7.2): a failure logs
-    // calendar_error and complete still returns 200.
-    const repeated = await reload(env, repeatId);
-    if (row.calendar_uid) {
-      const result = await writeThroughCalendar(env, repeated, user.email, "put");
-      response.repeated = result.item;
-    } else {
-      response.repeated = repeated;
-    }
-  }
+  if (repeatId) response.repeated = await reload(env, repeatId);
   return c.json(response);
 }
 
@@ -563,7 +427,7 @@ export async function drop(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
   const body = await parseJsonBody<DropBody>(c);
 
   if (row.state !== "backlog" && row.state !== "now") {
@@ -585,24 +449,15 @@ export async function drop(c: AppContext): Promise<Response> {
     }),
   ]);
 
-  let item = await reload(env, id);
-  if (item.calendar_uid) {
-    const result = await writeThroughCalendar(env, item, user.email, "delete");
-    // Drop always succeeds even if the calendar delete fails; the failure is
-    // recorded as a calendar_error event by writeThroughCalendar.
-    item = result.item;
-  }
-
-  return c.json(item);
+  return c.json(await reload(env, id));
 }
 
-/** Restores a dropped item to the backlog. Calendar membership is not restored:
- * drop already removed the external event, and re-adding it stays explicit. */
+/** Restores a dropped item to the backlog. */
 export async function restore(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
 
   if (row.state !== "dropped") {
     throw invalidTransition("item is not dropped");
@@ -627,12 +482,12 @@ export async function restore(c: AppContext): Promise<Response> {
 }
 
 /** Splits additional work off an item. The original stays active and the new
- * items land in backlog carrying its assignee and scope. */
+ * items land in backlog. */
 export async function split(c: AppContext): Promise<Response> {
   const env = c.env;
   const user = c.get("user");
   const id = requiredParam(c, "id");
-  const row = await getVisibleItemRow(env, id, user);
+  const row = await requireItemRow(env, id);
   const body = await parseJsonBody<SplitBody>(c);
 
   if (row.state !== "backlog" && row.state !== "now") {
@@ -663,8 +518,6 @@ export async function split(c: AppContext): Promise<Response> {
     statements.push(
       insertSpawnedItem(env, input, {
         id: childId,
-        assignee: row.assignee,
-        scope: row.scope,
         spawnedFrom: id,
         actor: user.email,
         now,

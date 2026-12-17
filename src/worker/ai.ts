@@ -22,11 +22,11 @@ const SIZE_LINE = `a size: "15m" (about 15 minutes), "1h" (about an hour), "half
 
 const STYLE_LINE = `Titles are plain and specific. Use ASCII hyphens only, never em dashes or special hyphens. Only propose a size when the text supports a confident guess, otherwise use null. Never invent work the text does not imply.`;
 
-const LOOK_FOLLOWUPS_PROMPT = `You help run a household task list. Items have a short imperative title (at most 80 characters), an optional note, and ${SIZE_LINE}.
+const LOOK_FOLLOWUPS_PROMPT = `You help run a personal task list. Items have a short imperative title (at most 80 characters), an optional note, and ${SIZE_LINE}.
 
 The user just spent a look (about 15 minutes) checking into something. Given what they found, propose the concrete next actions. A look usually yields zero to three follow-ups; if nothing needs doing, return an empty list. Propose only the next step for each problem found, not contingency tasks for what to do if that step fails, and do not split one job into planning and doing. ${STYLE_LINE}`;
 
-const SPLIT_PROMPT = `You help run a household task list. Items have a short imperative title (at most 80 characters), an optional note, and ${SIZE_LINE}.
+const SPLIT_PROMPT = `You help run a personal task list. Items have a short imperative title (at most 80 characters), an optional note, and ${SIZE_LINE}.
 
 Here is an existing task that will remain active. Identify separate, additional work that should be split off into its own actionable tasks. Do not repeat or restate the original task. Keep each new task self-contained, drop chatter, and keep any URLs in the note of the task they belong to. ${STYLE_LINE}`;
 

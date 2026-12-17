@@ -7,19 +7,16 @@ test.use({ serviceWorkers: "block" });
 const DAY = 24 * 60 * 60 * 1000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
-const email = "member@example.test";
+const email = "owner@example.test";
 function pick(title: string, overrides: Partial<Item> = {}): Item {
   return {
     id: title.replaceAll(" ", "-"),
     title,
     note: "",
     state: "now",
-    assignee: email,
-    scope: "household",
     is_look: false,
     size: "1h",
     due_at: null,
-    calendar_uid: null,
     found: null,
     spawned_from: null,
     created_by: email,
@@ -34,13 +31,13 @@ function pick(title: string, overrides: Partial<Item> = {}): Item {
   };
 }
 
-async function expectNoAgeOrStale(scope: Locator) {
+async function expectNoAgeOrStale(area: Locator) {
   await expect(
-    scope.getByText(/Check in|Last activity|untouched|In Now for|Added \d|ago\b/i),
+    area.getByText(/Check in|Last activity|untouched|In Now for|Added \d|ago\b/i),
   ).toHaveCount(0);
 }
 
-// Both browser projects can visit these states without changing the shared D1 user.
+// Both browser projects can visit these states without changing the single D1 user.
 async function visit(page: Page, now: Item[], focus?: Item) {
   const unexpected: string[] = [];
   page.on("request", (req) => {
@@ -54,8 +51,6 @@ async function visit(page: Page, now: Item[], focus?: Item) {
   });
   const me: Me = {
     email,
-    name: "Member",
-    role: "member",
     now_cap: 3,
     now_count: now.length,
     prefs: { focus_item: focus?.id ?? null },
@@ -230,8 +225,6 @@ test("a failed load cannot look like an empty Now", async ({ page }) => {
     route.fulfill({
       json: {
         email,
-        name: "Member",
-        role: "member",
         now_cap: 3,
         now_count: 0,
         prefs: {},
@@ -246,15 +239,13 @@ test("a failed load cannot look like an empty Now", async ({ page }) => {
 });
 
 const attention = "**/api/v1/attention";
-const noDue = "No personal Tasks due in the next 24 hours or overdue.";
+const noDue = "No Tasks due in the next 24 hours or overdue.";
 
 function dates(overrides: Partial<AttentionResponse> = {}): AttentionResponse {
   return { as_of: new Date().toISOString(), due: [], returning: [], ...overrides };
 }
 
-test("personal dates preview two per group and expand without deciding anything", async ({
-  page,
-}) => {
+test("dates preview two per group and expand without deciding anything", async ({ page }) => {
   const due = [1, 2, 3].map((n) => ({
     id: `due-${n}`,
     title: `Deadline ${n}`,
@@ -267,7 +258,7 @@ test("personal dates preview two per group and expand without deciding anything"
   }));
   await page.route(attention, (route) => route.fulfill({ json: dates({ due, returning }) }));
   const requests = await visit(page, []);
-  const panel = page.getByRole("region", { name: "Personal dates" });
+  const panel = page.getByRole("region", { name: "Dates" });
   await expect(panel.getByText("Due in the next 24 hours or overdue")).toBeVisible();
   await expect(panel.getByText("You asked to see this again.")).toBeVisible();
   await expect(panel.getByRole("listitem")).toHaveCount(4);
@@ -279,9 +270,7 @@ test("personal dates preview two per group and expand without deciding anything"
   await expect(panel.getByText(/Deadline 3|Return 3/)).toHaveCount(0);
   await panel.getByRole("button", { name: "Show all" }).click();
   await expect(panel.getByRole("listitem")).toHaveCount(6);
-  await expect(panel).toContainText("assigned to you in Now and Backlog");
-  await expect(panel).toContainText("Anyone");
-  await expect(panel).toContainText("doesn’t check your calendar");
+  await expect(panel).toContainText("Open items across Now and Backlog.");
   await panel.getByRole("button", { name: "Show less" }).click();
   await expect(panel.getByRole("listitem")).toHaveCount(4);
   expect(requests).toEqual([]);

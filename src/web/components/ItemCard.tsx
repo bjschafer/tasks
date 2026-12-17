@@ -1,13 +1,11 @@
 import type { ReactNode } from "react";
 import type { Item } from "../../shared/api";
 import { dueLabel, relativeTime, sizeLabel } from "../format";
-import { useApp } from "../App";
 import { Link } from "../router";
 
 interface Props {
   item: Item;
   actions?: ReactNode;
-  showOwner?: boolean;
   showIntent?: boolean;
   /** Marks the row whose detail is open beside it in the two-pane layout. */
   selected?: boolean;
@@ -17,29 +15,11 @@ interface Props {
   extra?: ReactNode;
 }
 
-export function ItemCard({
-  item,
-  actions,
-  showOwner = true,
-  showIntent = true,
-  selected,
-  focused,
-  extra,
-}: Props) {
-  const { me, personName } = useApp();
+export function ItemCard({ item, actions, showIntent = true, selected, focused, extra }: Props) {
   const finished = item.state === "done" || item.state === "dropped";
   const due = item.due_at && !finished ? dueLabel(item.due_at) : null;
   const idea = showIntent && item.intent === "idea";
-  const shared = me.role === "member" && item.scope === "all";
-  const hasMeta =
-    showOwner ||
-    item.size ||
-    item.is_look ||
-    idea ||
-    shared ||
-    item.calendar_uid ||
-    due ||
-    finished;
+  const hasMeta = Boolean(item.size || item.is_look || idea || due || finished);
   return (
     <li
       className={`item-card${selected ? " selected" : ""}${focused ? " focus" : ""}`}
@@ -50,16 +30,9 @@ export function ItemCard({
           <span className="item-title-text">{item.title}</span>
           {hasMeta && (
             <span className="item-meta">
-              {showOwner && (
-                <span className="item-owner">
-                  {item.assignee === me.email ? "Mine" : personName(item.assignee)}
-                </span>
-              )}
               {item.size && <span>{sizeLabel(item.size)}</span>}
               {item.is_look && <span className="badge-look">Look</span>}
               {idea && <span>Idea</span>}
-              {shared && <span>Shared</span>}
-              {item.calendar_uid && <span>Calendar</span>}
               {due && (
                 <span className={`badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}>
                   {due.text}

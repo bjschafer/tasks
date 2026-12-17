@@ -14,7 +14,6 @@ export type Route =
   | { name: "patterns" }
   | { name: "item"; id: string }
   | { name: "add" }
-  | { name: "inbox" }
   | { name: "help" }
   | { name: "not-found" };
 
@@ -26,7 +25,6 @@ function parse(pathname: string): Route {
   if (pathname === "/done") return { name: "done" };
   if (pathname === "/patterns") return { name: "patterns" };
   if (pathname === "/add") return { name: "add" };
-  if (pathname === "/inbox") return { name: "inbox" };
   if (pathname === "/help") return { name: "help" };
   const match = /^\/items\/([^/]+)$/.exec(pathname);
   if (match?.[1]) return { name: "item", id: decodeURIComponent(match[1]) };

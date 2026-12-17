@@ -93,13 +93,12 @@ export async function unsubscribe(c: AppContext): Promise<Response> {
   return c.body(null, 204);
 }
 
-// ---- sending (spec §14.3, §14.4) ------------------------------------------
+// ---- sending (spec §14) ---------------------------------------------------
 
 /**
  * Best-effort push to every subscription of `email`. Returns immediately;
- * the actual send happens in `ctx.waitUntil`, per spec §14.3 (the deliberate
- * opposite of the calendar's synchronous write-through). Never throws: a
- * push failure must never fail the transition that triggered it.
+ * the actual send happens in `ctx.waitUntil` (spec §14). Never throws: a
+ * push failure must never fail the run that triggered it.
  */
 export function sendPushTo(env: Env, ctx: WaitUntil, email: string, payload: PushPayload): void {
   try {

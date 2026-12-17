@@ -1,8 +1,15 @@
 import { DIGEST_HOUR_PREF, DIGEST_TZ_PREF } from "../shared/api";
-import { type AppContext, type ItemRow, type UserRow, mapItem, mapUser } from "./db";
+import {
+  type AppContext,
+  type ItemRow,
+  type RawUserRow,
+  type UserRow,
+  mapItem,
+  mapUser,
+} from "./db";
 import { attachNowMeta, staleDaysFor } from "./now-meta";
 import { sendPushTo } from "./push";
-import { reviewQueueForMe } from "./review";
+import { agingReviewQueue } from "./review";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -22,11 +29,9 @@ export async function buildDigest(
 ): Promise<string | null> {
   const staleDays = staleDaysFor(user);
 
-  const nowSql =
-    user.role === "guest"
-      ? "SELECT * FROM items WHERE state = 'now' AND assignee = ? AND scope = 'all'"
-      : "SELECT * FROM items WHERE state = 'now' AND assignee = ?";
-  const { results: nowRows } = await env.DB.prepare(nowSql).bind(user.email).all<ItemRow>();
+  const { results: nowRows } = await env.DB.prepare(
+    "SELECT * FROM items WHERE state = 'now'",
+  ).all<ItemRow>();
   const nowItems = nowRows.map(mapItem);
   await attachNowMeta(env, nowItems, staleDays, now);
   const staleItems = nowItems.filter((i) => i.stale);
@@ -46,18 +51,15 @@ export async function buildDigest(
     }
   }
 
-  const reviewRows = await reviewQueueForMe(env, user, now);
+  const reviewRows = await agingReviewQueue(env, user, now);
   const reviewSegment =
     reviewRows.length > 0 ? `${reviewRows.length} waiting for a decision` : null;
 
   const sevenDaysAgo = new Date(now - 7 * DAY_MS).toISOString();
-  const doneConditions = ["e.type = 'completed'", "e.at >= ?", "i.assignee = ?"];
-  const doneParams: unknown[] = [sevenDaysAgo, user.email];
-  if (user.role === "guest") doneConditions.push("i.scope = 'all'");
   const doneRow = await env.DB.prepare(
-    `SELECT COUNT(*) as count FROM item_events e JOIN items i ON i.id = e.item_id WHERE ${doneConditions.join(" AND ")}`,
+    "SELECT COUNT(*) as count FROM item_events WHERE type = 'completed' AND at >= ?",
   )
-    .bind(...doneParams)
+    .bind(sevenDaysAgo)
     .first<{ count: number }>();
   const doneCount = doneRow?.count ?? 0;
   const doneSegment = doneCount > 0 ? `${doneCount} done this week` : null;
@@ -72,15 +74,6 @@ export async function getDigest(c: AppContext): Promise<Response> {
   const user = c.get("user");
   const body = await buildDigest(env, user);
   return c.json({ body });
-}
-
-interface RawUserRow {
-  email: string;
-  name: string;
-  role: string;
-  now_cap: number;
-  prefs: string;
-  created_at: string;
 }
 
 /**

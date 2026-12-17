@@ -3,50 +3,46 @@ import type { Item } from "../src/shared/api";
 import { describe, expect, it } from "vitest";
 import { getUserRow, type UserRow } from "../src/worker/db";
 import { buildDigest, runDigest } from "../src/worker/digest";
-import { api, as } from "./helpers";
-
-const BRAXTON = "braxton@cmdcentral.xyz";
-const JACKIE = "jacqueline.schafer@cmdcentral.xyz";
-const TONY = "anthony@tmaggio.net"; // guest, per wrangler.jsonc USERS_SEED
+import { api, as, OWNER } from "./helpers";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Provisions the user row (auth middleware does this lazily on any request)
+/** Provisions the owner row (auth middleware does this lazily on any request)
  * and returns it, for callers that need a UserRow to hand to buildDigest. */
-async function ensureUser(email: string): Promise<UserRow> {
-  await api("GET", "/me", undefined, await as(email));
-  const row = await getUserRow(env, email);
-  if (!row) throw new Error(`no user row for ${email}`);
+async function ensureUser(): Promise<UserRow> {
+  await api("GET", "/me", undefined, await as(OWNER));
+  const row = await getUserRow(env, OWNER);
+  if (!row) throw new Error(`no user row for ${OWNER}`);
   return row;
 }
 
 describe("buildDigest wording (spec §15.1)", () => {
   it("is null when Now is empty and nothing is waiting", async () => {
-    const user = await ensureUser(BRAXTON);
+    const user = await ensureUser();
     expect(await buildDigest(env, user)).toBeNull();
   });
 
   it("does not mix fresh capture sorting into the aging review segment", async () => {
-    const user = await ensureUser(BRAXTON);
-    await api("POST", "/items", { title: "fresh capture" }, await as(BRAXTON));
+    const user = await ensureUser();
+    await api("POST", "/items", { title: "fresh capture" }, await as(OWNER));
     expect(await buildDigest(env, user)).toBeNull();
   });
 
   it("Now only", async () => {
-    const user = await ensureUser(BRAXTON);
-    const create = await api("POST", "/items", { title: "in now", size: "15m" }, await as(BRAXTON));
+    const user = await ensureUser();
+    const create = await api("POST", "/items", { title: "in now", size: "15m" }, await as(OWNER));
     const item = (await create.json()) as Item;
-    await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
 
     expect(await buildDigest(env, user)).toBe("Now: 1");
   });
 
   it("Now with an item ready for a check-in names its quiet days", async () => {
-    const user = await ensureUser(BRAXTON);
-    const create = await api("POST", "/items", { title: "stale", size: "15m" }, await as(BRAXTON));
+    const user = await ensureUser();
+    const create = await api("POST", "/items", { title: "stale", size: "15m" }, await as(OWNER));
     const item = (await create.json()) as Item;
-    await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
-    // Braxton's default now_stale_days is 3.
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
+    // The owner's default now_stale_days is 3.
     const fiveDaysAgo = new Date(Date.now() - 5 * DAY_MS).toISOString();
     await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
       .bind(fiveDaysAgo, item.id)
@@ -60,8 +56,8 @@ describe("buildDigest wording (spec §15.1)", () => {
   });
 
   it("review only: backlog untouched for 7 days, no Now segment", async () => {
-    const user = await ensureUser(BRAXTON);
-    const create = await api("POST", "/items", { title: "old backlog" }, await as(BRAXTON));
+    const user = await ensureUser();
+    const create = await api("POST", "/items", { title: "old backlog" }, await as(OWNER));
     const item = (await create.json()) as Item;
     const eightDaysAgo = new Date(Date.now() - 8 * DAY_MS).toISOString();
     await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
@@ -72,14 +68,14 @@ describe("buildDigest wording (spec §15.1)", () => {
   });
 
   it("counts a scheduled item only once its bring-back instant arrives", async () => {
-    const user = await ensureUser(BRAXTON);
-    const create = await api("POST", "/items", { title: "later" }, await as(BRAXTON));
+    const user = await ensureUser();
+    const create = await api("POST", "/items", { title: "later" }, await as(OWNER));
     const item = (await create.json()) as Item;
     await api(
       "POST",
       `/items/${item.id}/resurface`,
       { date: "2099-06-12", time_zone: "America/Chicago" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(await buildDigest(env, user)).toBeNull();
 
@@ -93,47 +89,21 @@ describe("buildDigest wording (spec §15.1)", () => {
   });
 
   it("appends done this week after Now", async () => {
-    const user = await ensureUser(BRAXTON);
+    const user = await ensureUser();
     const nowCreate = await api(
       "POST",
       "/items",
       { title: "in now", size: "15m" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     const nowItem = (await nowCreate.json()) as Item;
-    await api("POST", `/items/${nowItem.id}/promote`, undefined, await as(BRAXTON));
+    await api("POST", `/items/${nowItem.id}/promote`, undefined, await as(OWNER));
 
-    const doneCreate = await api("POST", "/items", { title: "finished" }, await as(BRAXTON));
+    const doneCreate = await api("POST", "/items", { title: "finished" }, await as(OWNER));
     const doneItem = (await doneCreate.json()) as Item;
-    await api("POST", `/items/${doneItem.id}/complete`, {}, await as(BRAXTON));
+    await api("POST", `/items/${doneItem.id}/complete`, {}, await as(OWNER));
 
     expect(await buildDigest(env, user)).toBe("Now: 1. 1 done this week");
-  });
-
-  it("guests only see scope='all' items (R10)", async () => {
-    const guest = await ensureUser(TONY);
-
-    const household = await api(
-      "POST",
-      "/items",
-      { title: "household task", assignee: TONY, scope: "household", size: "15m" },
-      await as(BRAXTON),
-    );
-    const householdItem = (await household.json()) as Item;
-    // A member can see and promote it; the guest still can't, so it must not
-    // leak into the guest's digest.
-    await api("POST", `/items/${householdItem.id}/promote`, undefined, await as(BRAXTON));
-    expect(await buildDigest(env, guest)).toBeNull();
-
-    const allScoped = await api(
-      "POST",
-      "/items",
-      { title: "shared task", size: "15m" },
-      await as(TONY),
-    );
-    const allItem = (await allScoped.json()) as Item;
-    await api("POST", `/items/${allItem.id}/promote`, undefined, await as(TONY));
-    expect(await buildDigest(env, guest)).toBe("Now: 1");
   });
 });
 
@@ -189,8 +159,8 @@ const noopCtx = { waitUntil(_p: Promise<unknown>): void {} };
 
 describe("runDigest", () => {
   it("sends nothing when digest_hour is unset", async () => {
-    await ensureUser(BRAXTON);
-    await insertSubscription(BRAXTON);
+    await ensureUser();
+    await insertSubscription(OWNER);
     pushCalls = [];
 
     await runDigest(env, noopCtx, new Date());
@@ -198,18 +168,18 @@ describe("runDigest", () => {
   });
 
   it("pushes one digest when the local hour matches digest_tz, none on a mismatch", async () => {
-    await ensureUser(BRAXTON);
-    await insertSubscription(BRAXTON);
+    await ensureUser();
+    await insertSubscription(OWNER);
     await api(
       "PATCH",
       "/me",
       { prefs: { digest_hour: 10, digest_tz: "America/Chicago" } },
-      await as(BRAXTON),
+      await as(OWNER),
     );
 
-    const create = await api("POST", "/items", { title: "in now", size: "15m" }, await as(BRAXTON));
+    const create = await api("POST", "/items", { title: "in now", size: "15m" }, await as(OWNER));
     const item = (await create.json()) as Item;
-    await api("POST", `/items/${item.id}/promote`, undefined, await as(BRAXTON));
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
 
     // 2026-09-03T15:00:00Z is 10:00 in America/Chicago (CDT, UTC-5).
     pushCalls = [];
@@ -223,13 +193,13 @@ describe("runDigest", () => {
   });
 
   it("sends nothing when there is nothing to say, even at the matching hour", async () => {
-    await ensureUser(JACKIE);
-    await insertSubscription(JACKIE);
+    await ensureUser();
+    await insertSubscription(OWNER);
     await api(
       "PATCH",
       "/me",
       { prefs: { digest_hour: 10, digest_tz: "America/Chicago" } },
-      await as(JACKIE),
+      await as(OWNER),
     );
 
     pushCalls = [];
@@ -238,20 +208,20 @@ describe("runDigest", () => {
   });
 
   it("skips a user with an invalid digest_tz rather than failing the run", async () => {
-    await ensureUser(BRAXTON);
-    await insertSubscription(BRAXTON);
+    await ensureUser();
+    await insertSubscription(OWNER);
     await api(
       "PATCH",
       "/me",
       { prefs: { digest_hour: 10, digest_tz: "America/Chicago" } },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     // Poke an invalid zone straight into the row: PATCH /me itself validates
     // digest_tz, so this simulates data that predates that validation.
     await env.DB.prepare(
       "UPDATE users SET prefs = json_set(prefs, '$.digest_tz', 'Not/AZone') WHERE email = ?",
     )
-      .bind(BRAXTON)
+      .bind(OWNER)
       .run();
 
     pushCalls = [];

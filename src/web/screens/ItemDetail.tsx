@@ -11,8 +11,6 @@ import type {
 import { SIZES } from "../../shared/api";
 import { useApp } from "../App";
 import {
-  ApiRequestError,
-  addToCalendar,
   cancelResurface,
   completeItem,
   demoteItem,
@@ -20,7 +18,6 @@ import {
   getItem,
   getItems,
   patchItem,
-  removeFromCalendar,
   restoreItem,
   scheduleResurface,
 } from "../api";
@@ -69,7 +66,7 @@ function splitDueAt(dueAt: string | null): { date: string; time: string; hasTime
 }
 
 export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
-  const { me, personName, refreshMe, reportError } = useApp();
+  const { refreshMe, reportError } = useApp();
   const { navigate, back } = useRouter();
   const [detail, setDetail] = useState<ItemDetailResponse | null>(null);
   const [title, setTitle] = useState("");
@@ -78,14 +75,11 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
   const [dueDate, setDueDate] = useState("");
   const [dueTime, setDueTime] = useState("");
   const [hasTime, setHasTime] = useState(false);
-  const [shared, setShared] = useState(false);
   const [saving, setSaving] = useState(false);
   const [splitting, setSplitting] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [demoting, setDemoting] = useState(false);
   const [dropping, setDropping] = useState(false);
-  const [calendarBusy, setCalendarBusy] = useState(false);
-  const [calendarError, setCalendarError] = useState("");
   const [resurfacing, setResurfacing] = useState(false);
 
   const load = useCallback(() => {
@@ -99,11 +93,10 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         setDueDate(split.date);
         setDueTime(split.time);
         setHasTime(split.hasTime);
-        setShared(d.scope === "all");
 
-        // Only the assignee's Now view carries the server's check-in status.
+        // Only the Now view carries the server's check-in status.
         if (d.state !== "now") return;
-        const { items } = await getItems({ view: "now", assignee: d.assignee });
+        const { items } = await getItems({ view: "now" });
         const item = items.find((i) => i.id === d.id);
         if (item?.stale) {
           setDetail((current) =>
@@ -118,40 +111,12 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
     load();
   }, [load]);
 
-  // R9: the calendar is opt-in and acts on the saved item, not the form, so
-  // it reads the persisted due date rather than whatever is typed.
-  const onCalendar = detail?.calendar_uid !== null && detail?.calendar_uid !== undefined;
-  const canGoOnCalendar = Boolean(detail?.due_at);
-
-  const toggleCalendar = async () => {
-    if (!detail) return;
-    setCalendarBusy(true);
-    setCalendarError("");
-    try {
-      await (onCalendar ? removeFromCalendar(id) : addToCalendar(id));
-      load();
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "calendar_failed") {
-        setCalendarError(
-          onCalendar
-            ? "The calendar would not remove it, so the event is still there."
-            : "The calendar would not take it, so it is not on there. Try again.",
-        );
-      } else {
-        reportError(err);
-      }
-    } finally {
-      setCalendarBusy(false);
-    }
-  };
-
   const savedDue = splitDueAt(detail?.due_at ?? null);
   const dirty =
     detail !== null &&
     (title !== detail.title ||
       note !== detail.note ||
       (size === "" ? null : size) !== detail.size ||
-      shared !== (detail.scope === "all") ||
       dueDate !== savedDue.date ||
       hasTime !== savedDue.hasTime ||
       (hasTime && dueTime !== savedDue.time));
@@ -180,14 +145,10 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         note,
         size: detail.is_look ? undefined : size || null,
         due_at,
-        scope: shared ? "all" : "household",
       });
       saved = true;
     } catch (err) {
       reportError(err);
-      // calendar_failed means the item was saved and only the VEVENT missed
-      // (spec §7.3), so the edit itself is done.
-      saved = err instanceof ApiRequestError && err.code === "calendar_failed";
     } finally {
       setSaving(false);
     }
@@ -280,18 +241,10 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
       </header>
       <dl className="detail-summary">
         <div>
-          <dt>Assigned to</dt>
-          <dd>{personName(detail.assignee)}</dd>
-        </div>
-        <div>
           <dt>State</dt>
           <dd>
             {isIdea && detail.state === "backlog" ? "Idea in Backlog" : STATE_LABELS[detail.state]}
           </dd>
-        </div>
-        <div>
-          <dt>Visible to</dt>
-          <dd>{detail.scope === "all" ? "Tony too" : "The household"}</dd>
         </div>
         {detail.stale && (
           <div className="wide">
@@ -433,30 +386,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
                 <input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
               </label>
             )}
-            <div className="calendar-row">
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={onCalendar}
-                  disabled={!canGoOnCalendar || calendarBusy}
-                  onChange={toggleCalendar}
-                />
-                On the household calendar
-              </label>
-              <p className="picker-hint">
-                {canGoOnCalendar
-                  ? "Most items do not need to be here. Put it on the calendar when someone else needs to see it."
-                  : "Save a date first, then this can go on the calendar."}
-              </p>
-              {calendarError && <p className="calendar-error">{calendarError}</p>}
-            </div>
           </fieldset>
-        )}
-        {me.role === "member" && (
-          <label className="checkbox-row">
-            <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
-            Share with Tony
-          </label>
         )}
         <div className="dialog-actions">
           <button type="submit" disabled={saving}>
@@ -472,7 +402,6 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
             .map((evt) => (
               <li key={evt.id} className="timeline-item">
                 <span className="timeline-time">{relativeTime(evt.at)}</span>
-                <span className="timeline-actor">{personName(evt.actor)}</span>
                 <span className="timeline-desc">{describeEvent(evt)}</span>
               </li>
             ))}

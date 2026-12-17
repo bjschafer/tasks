@@ -1,28 +1,20 @@
 import type { AttentionResponse } from "../shared/api";
-import type { AppContext, ItemRow, UserRow } from "./db";
+import type { AppContext, ItemRow } from "./db";
 import { activeResurfacesForBacklog } from "./resurfacing";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Time-sensitive items for `user` only: their own open items that are overdue
- * or due within 24 hours, plus their scheduled returns that have arrived.
- * Age never selects anything. A due date wins over a return for the same item.
+ * Time-sensitive open items: overdue or due within 24 hours, plus scheduled
+ * returns that have arrived. Age never selects anything. A due date wins over
+ * a return for the same item.
  */
-export async function attentionForUser(
-  env: Env,
-  user: UserRow,
-  now: number,
-): Promise<AttentionResponse> {
-  const guest = user.role === "guest" ? " AND scope = 'all'" : "";
+export async function attention(env: Env, now: number): Promise<AttentionResponse> {
   const [{ results }, schedules] = await Promise.all([
-    env.DB.prepare(
-      `SELECT id, title, due_at FROM items
-       WHERE assignee = ? AND state IN ('now', 'backlog')${guest}`,
-    )
-      .bind(user.email)
-      .all<Pick<ItemRow, "id" | "title" | "due_at">>(),
-    activeResurfacesForBacklog(env, user, user.email),
+    env.DB.prepare("SELECT id, title, due_at FROM items WHERE state IN ('now', 'backlog')").all<
+      Pick<ItemRow, "id" | "title" | "due_at">
+    >(),
+    activeResurfacesForBacklog(env),
   ]);
 
   const horizon = now + DAY_MS;
@@ -55,7 +47,7 @@ export async function attentionForUser(
 }
 
 export async function getAttention(c: AppContext): Promise<Response> {
-  const body = await attentionForUser(c.env, c.get("user"), Date.now());
+  const body = await attention(c.env, Date.now());
   c.header("Cache-Control", "no-store");
   return c.json(body);
 }

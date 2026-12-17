@@ -27,11 +27,7 @@ export default defineConfig({
               bindings: {
                 ACCESS_TEAM_DOMAIN: "test.cloudflareaccess.com",
                 ACCESS_AUD: "test-aud",
-                APP_URL: "https://tasks.test",
                 TEST_MIGRATIONS: migrations,
-                FASTMAIL_USER: "u",
-                FASTMAIL_APP_PASSWORD: "p",
-                FASTMAIL_CALENDAR_URL: "https://caldav.test/cal/",
                 // wrangler auto-loads the developer's local .dev.vars (which
                 // sets DEV_ACTOR for `bun run dev`); override it here so
                 // tests always exercise the real Access JWT auth path.

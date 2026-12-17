@@ -2,18 +2,12 @@
 
 # Local-only auth bypass: skips Access JWT verification and acts as this user.
 # Honoured only when set, and it is never set in wrangler.jsonc, so production
-# fails closed. Must be one of the USERS_SEED emails.
+# fails closed. Must match OWNER_EMAIL in wrangler.jsonc.
 DEV_ACTOR=braxton@cmdcentral.xyz
 
-# Fastmail CalDAV write-through (spec §8). Leave unset locally and due_at
-# writes will record a calendar_error event instead of calling out.
-# FASTMAIL_USER=you@fastmail.com
-# FASTMAIL_APP_PASSWORD=
-# FASTMAIL_CALENDAR_URL=https://caldav.fastmail.com/dav/calendars/user/you@fastmail.com/<calendar-id>/
-
-# Web push (spec §14.6). Generate with `bun run vapid:keys`. Leave all three
-# unset locally and push is simply off: the inbox still works, /push/key
-# returns null, and no push is ever sent.
+# Web push for the daily digest (spec §14). Generate with `bun run vapid:keys`.
+# Leave all three unset locally and push is simply off: /push/key returns
+# null and no push is ever sent.
 # VAPID_PUBLIC_KEY=
 # VAPID_PRIVATE_KEY=
 # VAPID_SUBJECT=mailto:you@example.com

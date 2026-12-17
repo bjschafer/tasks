@@ -34,13 +34,11 @@ async function api<T>(
   });
   const body = await res.text();
   const parsed = body ? (JSON.parse(body) as Record<string, unknown>) : null;
-  // The local dev worker has no calendar; the item is saved regardless.
-  if (!res.ok() && parsed?.error === "calendar_failed" && parsed.item) return parsed.item as T;
   if (!res.ok()) throw new Error(`${init?.method ?? "GET"} ${path} -> ${res.status()} ${body}`);
   return parsed as T;
 }
 
-/** Now is per-person and capped, so a promote test needs the room first. */
+/** Now is capped, so a promote test needs the room first. */
 async function clearNow(request: APIRequestContext) {
   const { items } = await api<ItemsResponse>(request, "/items?view=now");
   await Promise.all(
@@ -50,92 +48,67 @@ async function clearNow(request: APIRequestContext) {
   );
 }
 
-test("adding an unclaimed item to Now also claims it", async ({ page, request }) => {
-  await clearNow(request);
-  const title = `Unclaimed ${Date.now()}`;
-  await api<Item>(request, "/items", {
-    method: "POST",
-    data: { title, assignee: "anyone", size: "15m", source: "web" },
-  });
-
-  await page.goto("/backlog");
-  const card = page.locator(".item-card", { hasText: title });
-  await expect(card).toBeVisible();
-  await card.getByRole("button", { name: `More actions for ${title}` }).click();
-  await card.getByRole("button", { name: "Add to Now", exact: true }).click();
-
-  // No size prompt and no swap prompt: it leaves the backlog on its own, and
-  // waiting for that is also what keeps the promote from being cut off by the
-  // navigation below.
-  await expect(card).toHaveCount(0);
-
-  await page.goto("/");
-  await expect(page.locator(".item-card", { hasText: title })).toBeVisible();
-
-  const { items } = await api<ItemsResponse>(request, "/items?view=now");
-  const promoted = items.find((i) => i.title === title);
-  expect(promoted?.assignee).toBe("braxton@cmdcentral.xyz");
-});
-
 test("the backlog filter chips can always get back to the default view", async ({
   page,
   request,
 }) => {
-  const mine = `Mine ${Date.now()}`;
-  const anyone = `Anyone ${Date.now()}`;
-  await api(request, "/items", { method: "POST", data: { title: mine, source: "web" } });
+  const stamp = Date.now();
+  const task = `Filter task ${stamp}`;
+  const idea = `Filter idea ${stamp}`;
+  await api(request, "/items", { method: "POST", data: { title: task, source: "web" } });
   await api(request, "/items", {
     method: "POST",
-    data: { title: anyone, assignee: "anyone", source: "web" },
+    data: { title: idea, intent: "idea", source: "web" },
   });
 
   await page.goto("/backlog");
-  await expect(page.locator(".item-card", { hasText: anyone })).toBeVisible();
+  await expect(page.locator(".item-card", { hasText: idea })).toBeVisible();
 
-  await page.getByRole("button", { name: "Mine", exact: true }).click();
-  await expect(page.locator(".item-card", { hasText: anyone })).toHaveCount(0);
+  await page.getByRole("button", { name: "Ideas", exact: true }).click();
+  await expect(page.locator(".item-card", { hasText: task })).toHaveCount(0);
+  await expect(page.locator(".item-card", { hasText: idea })).toBeVisible();
 
-  await page.getByRole("button", { name: "Mine + Anyone" }).click();
-  await expect(page.locator(".item-card", { hasText: anyone })).toBeVisible();
-  await expect(page.locator(".item-card", { hasText: mine })).toBeVisible();
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(page.locator(".item-card", { hasText: task })).toBeVisible();
+  await expect(page.locator(".item-card", { hasText: idea })).toBeVisible();
 });
 
 test("the backlog filter survives opening an item and coming back", async ({ page, request }) => {
   const stamp = Date.now();
-  const mine = `Filter mine ${stamp}`;
-  const anyone = `Filter anyone ${stamp}`;
-  await api(request, "/items", { method: "POST", data: { title: mine, source: "web" } });
+  const task = `Filter task ${stamp}`;
+  const idea = `Filter idea ${stamp}`;
+  await api(request, "/items", { method: "POST", data: { title: task, source: "web" } });
   await api(request, "/items", {
     method: "POST",
-    data: { title: anyone, assignee: "anyone", source: "web" },
+    data: { title: idea, intent: "idea", source: "web" },
   });
 
   await page.goto("/backlog");
-  const mineChip = page.getByRole("button", { name: "Mine", exact: true });
-  await mineChip.click();
-  await expect(page.locator(".item-card", { hasText: anyone })).toHaveCount(0);
+  const ideasChip = page.getByRole("button", { name: "Ideas", exact: true });
+  await ideasChip.click();
+  await expect(page.locator(".item-card", { hasText: task })).toHaveCount(0);
 
-  const card = page.locator(".item-card", { hasText: mine });
+  const card = page.locator(".item-card", { hasText: idea });
   await expect(card).toBeVisible();
   await expect(card).not.toContainText("ago");
-  await card.getByRole("link", { name: mine }).click();
-  await expect(page.getByRole("heading", { name: mine, level: 1 })).toBeVisible();
+  await card.getByRole("link", { name: idea }).click();
+  await expect(page.getByRole("heading", { name: idea, level: 1 })).toBeVisible();
   await expect(page.locator(".timeline-time")).toContainText("ago");
   await page.getByRole("button", { name: "Back", exact: true }).click();
 
-  await expect(mineChip).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".item-card", { hasText: anyone })).toHaveCount(0);
+  await expect(ideasChip).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".item-card", { hasText: task })).toHaveCount(0);
 });
 
 test("a picker closes on a tap outside it", async ({ page, request }) => {
-  const title = `Hand over ${Date.now()}`;
+  const title = `Backdrop ${Date.now()}`;
   await api(request, "/items", { method: "POST", data: { title, source: "web" } });
 
   await page.goto("/backlog");
   const card = page.locator(".item-card", { hasText: title });
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: `More actions for ${title}` }).click();
-  await card.getByRole("button", { name: "Reassign", exact: true }).click();
+  await card.getByRole("button", { name: "Drop", exact: true }).click();
   await expect(page.locator("dialog[open]")).toBeVisible();
 
   // Top-left of the viewport is backdrop for every dialog in the app.
@@ -225,34 +198,24 @@ test("a dropped item can be restored from its detail page", async ({ page, reque
   expect(restored).toMatchObject({ state: "backlog", note: "Do not lose this", size: "15m" });
 });
 
-test("the row actions can claim an unclaimed task without adding it to Now", async ({
-  page,
-  request,
-}) => {
-  const title = `Claim ${Date.now()}`;
-  const item = await api<Item>(request, "/items", {
+test("the row actions open with the keyboard and close on Escape", async ({ page, request }) => {
+  const title = `Row actions ${Date.now()}`;
+  await api(request, "/items", {
     method: "POST",
-    data: { title, assignee: "anyone", source: "web" },
+    data: { title, source: "web" },
   });
 
   await page.goto("/backlog");
   const card = page.locator(".item-card", { hasText: title });
-  await expect(card.getByText("Anyone", { exact: true })).toBeVisible();
-  await expect(card.getByText("No size", { exact: true })).toHaveCount(0);
   const more = card.getByRole("button", { name: `More actions for ${title}` });
   await more.press("Enter");
   const actions = card.getByRole("group", { name: "Item actions" });
   await expect(actions.getByRole("button", { name: "Drop", exact: true })).toBeVisible();
+  await expect(actions.getByRole("button", { name: "Add to Now", exact: true })).toBeVisible();
 
   await page.keyboard.press("Escape");
   await expect(actions).toHaveCount(0);
   await expect(more).toBeFocused();
-  await more.click();
-  await actions.getByRole("button", { name: "Claim", exact: true }).click();
-  await expect(card.getByText("Anyone", { exact: true })).toHaveCount(0);
-  await expect(card.getByRole("link", { name: title })).toBeVisible();
-  const claimed = await api<Item>(request, `/items/${item.id}`);
-  expect(claimed).toMatchObject({ assignee: "braxton@cmdcentral.xyz", state: "backlog" });
 });
 
 test("the item page can move an item without going back to a list", async ({ page, request }) => {
@@ -301,12 +264,15 @@ test.describe("wide screens", () => {
 
   test("opening an item keeps its list beside it", async ({ page, request }) => {
     const title = `Two pane ${Date.now()}`;
-    await api(request, "/items", { method: "POST", data: { title, size: "15m", source: "web" } });
+    await api(request, "/items", {
+      method: "POST",
+      data: { title, intent: "idea", size: "15m", source: "web" },
+    });
 
     await page.goto("/backlog");
     // The pane remounts the list beside the item, so its filter has to survive.
-    const mineChip = page.getByRole("button", { name: "Mine", exact: true });
-    await mineChip.click();
+    const ideasChip = page.getByRole("button", { name: "Ideas", exact: true });
+    await ideasChip.click();
     const card = page.locator(".item-card", { hasText: title });
     await expect(card).toBeVisible();
     await card.getByRole("link", { name: title }).click();
@@ -314,7 +280,7 @@ test.describe("wide screens", () => {
     await expect(page.getByRole("heading", { name: "Backlog", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
     await expect(page.locator(".item-card.selected")).toContainText(title);
-    await expect(mineChip).toHaveAttribute("aria-pressed", "true");
+    await expect(ideasChip).toHaveAttribute("aria-pressed", "true");
   });
 
   test("clicking the list closes the item, unless it has unsaved edits", async ({

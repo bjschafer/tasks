@@ -20,25 +20,16 @@ import { ageDays, dueLabel, timeSince } from "../format";
 import { usePromoteFlow } from "../hooks";
 import { Link } from "../router";
 
-type Assignee = "me" | "anyone";
-
 const REVIEW_BATCH_SIZE = 3;
-
-/**
- * The chosen chip outlives the screen, same reasoning as Backlog's filter:
- * coming back to Review mid-session should not reset to Mine.
- */
-let lastAssignee: Assignee = "me";
 
 /**
  * Both review queues return one item at a time and advance only after an
  * explicit action. There is no client-side "skip", only a safety net: if the
  * API repeats the same id after a successful action, show an error rather
- * than claiming the queue is empty or looping forever.
+ * than saying the queue is empty or looping forever.
  */
 export function Review({ mode }: { mode: ReviewMode }) {
-  const { personName, refreshMe, reportError } = useApp();
-  const [assignee, setAssigneeState] = useState<Assignee>(lastAssignee);
+  const { refreshMe, reportError } = useApp();
   const [current, setCurrent] = useState<Item | null>(null);
   const [done, setDone] = useState(false);
   const [decisions, setDecisions] = useState(0);
@@ -53,9 +44,9 @@ export function Review({ mode }: { mode: ReviewMode }) {
   const requestId = useRef(0);
 
   const fetchNext = useCallback(
-    (owner: Assignee, queue: ReviewMode) => {
+    (queue: ReviewMode) => {
       const thisRequest = ++requestId.current;
-      reviewNext(owner, queue)
+      reviewNext(queue)
         .then((res) => {
           if (thisRequest !== requestId.current) return;
           if (res.item && res.item.id === lastSeenId.current) {
@@ -83,28 +74,14 @@ export function Review({ mode }: { mode: ReviewMode }) {
   );
 
   useEffect(() => {
-    fetchNext(assignee, mode);
-  }, [assignee, mode, fetchNext]);
-
-  const setAssignee = (owner: Assignee) => {
-    if (owner === assignee) return;
-    requestId.current += 1;
-    lastSeenId.current = null;
-    setCurrent(null);
-    setDone(false);
-    setDecisions(0);
-    setPaused(false);
-    setLoading(true);
-    setLoadError(false);
-    lastAssignee = owner;
-    setAssigneeState(owner);
-  };
+    fetchNext(mode);
+  }, [mode, fetchNext]);
 
   const advance = () => {
     setCurrent(null);
     setLoading(true);
     setLoadError(false);
-    fetchNext(assignee, mode);
+    fetchNext(mode);
   };
 
   /**
@@ -131,13 +108,13 @@ export function Review({ mode }: { mode: ReviewMode }) {
     setCurrent(null);
     setLoading(true);
     setLoadError(false);
-    fetchNext(assignee, mode);
+    fetchNext(mode);
   };
 
   const retry = () => {
     setLoading(true);
     setLoadError(false);
-    fetchNext(assignee, mode);
+    fetchNext(mode);
   };
 
   const promote = usePromoteFlow(reportError, () => {
@@ -226,26 +203,6 @@ export function Review({ mode }: { mode: ReviewMode }) {
           Check-ins
         </Link>
       </div>
-      {/* Always visible, even on the empty state: nothing for me does not
-          mean nothing for anyone. */}
-      <div className="chip-row">
-        <button
-          type="button"
-          className={assignee === "me" ? "chip active" : "chip"}
-          aria-pressed={assignee === "me"}
-          onClick={() => setAssignee("me")}
-        >
-          Mine
-        </button>
-        <button
-          type="button"
-          className={assignee === "anyone" ? "chip active" : "chip"}
-          aria-pressed={assignee === "anyone"}
-          onClick={() => setAssignee("anyone")}
-        >
-          Anyone
-        </button>
-      </div>
       {paused ? (
         <section className="review-break" aria-labelledby="review-break-title">
           <h2 id="review-break-title">That's enough for now</h2>
@@ -294,9 +251,7 @@ export function Review({ mode }: { mode: ReviewMode }) {
                 {timeSince(current.touched_at ?? current.updated_at)} ago.
               </p>
             ) : (
-              <p className="review-meta">
-                {ageDays(current.created_at)} days old, assigned to {personName(current.assignee)}
-              </p>
+              <p className="review-meta">{ageDays(current.created_at)} days old</p>
             )}
           </div>
           {isRecent && (

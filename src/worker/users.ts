@@ -2,12 +2,11 @@ import {
   DIGEST_HOUR_PREF,
   DIGEST_TZ_PREF,
   NOW_STALE_DAYS_PREF,
+  type Me,
   type PatchMeBody,
-  type Role,
-  type UserSummary,
 } from "../shared/api";
-import { type AppContext, getUserRow, parseJsonBody } from "./db";
-import { badRequest, forbidden } from "./errors";
+import { type AppContext, type UserRow, getUserRow, parseJsonBody } from "./db";
+import { badRequest } from "./errors";
 
 function isValidTimeZone(tz: string): boolean {
   try {
@@ -18,27 +17,22 @@ function isValidTimeZone(tz: string): boolean {
   }
 }
 
-async function nowCount(env: Env, email: string): Promise<number> {
+async function toMe(env: Env, user: UserRow): Promise<Me> {
   const row = await env.DB.prepare(
-    "SELECT COUNT(*) as count FROM items WHERE state = 'now' AND assignee = ?",
-  )
-    .bind(email)
-    .first<{ count: number }>();
-  return row?.count ?? 0;
+    "SELECT COUNT(*) as count FROM items WHERE state = 'now'",
+  ).first<{
+    count: number;
+  }>();
+  return {
+    email: user.email,
+    now_cap: user.now_cap,
+    prefs: user.prefs,
+    now_count: row?.count ?? 0,
+  };
 }
 
 export async function getMe(c: AppContext): Promise<Response> {
-  const env = c.env;
-  const user = c.get("user");
-  const count = await nowCount(env, user.email);
-  return c.json({
-    email: user.email,
-    name: user.name,
-    role: user.role,
-    now_cap: user.now_cap,
-    prefs: user.prefs,
-    now_count: count,
-  });
+  return c.json(await toMe(c.env, c.get("user")));
 }
 
 export async function patchMe(c: AppContext): Promise<Response> {
@@ -50,7 +44,6 @@ export async function patchMe(c: AppContext): Promise<Response> {
   const params: unknown[] = [];
 
   if (body.now_cap !== undefined) {
-    if (user.role === "guest") throw forbidden();
     if (!Number.isInteger(body.now_cap) || body.now_cap < 1 || body.now_cap > 20) {
       throw badRequest("now_cap must be an integer between 1 and 20");
     }
@@ -94,50 +87,5 @@ export async function patchMe(c: AppContext): Promise<Response> {
       .run();
   }
 
-  const updated = await getUserRow(env, user.email);
-  const count = await nowCount(env, user.email);
-  return c.json({
-    email: updated?.email ?? user.email,
-    name: updated?.name ?? user.name,
-    role: updated?.role ?? user.role,
-    now_cap: updated?.now_cap ?? user.now_cap,
-    prefs: updated?.prefs ?? user.prefs,
-    now_count: count,
-  });
-}
-
-/**
- * Everyone an item can be assigned to. Members see all users, including
- * seeded ones who have not signed in yet (so a name is available before its
- * owner's first visit); guests see only themselves, since they can only
- * reassign to themselves or 'anyone' (spec §3).
- */
-export async function listUsers(c: AppContext): Promise<Response> {
-  const env = c.env;
-  const user = c.get("user");
-  if (user.role === "guest") {
-    const self: UserSummary = { email: user.email, name: user.name, role: user.role };
-    return c.json({ users: [self] });
-  }
-
-  const byEmail = new Map<string, UserSummary>();
-  try {
-    const seed = JSON.parse(env.USERS_SEED) as { email: string; name: string; role: Role }[];
-    for (const u of seed) {
-      const email = u.email.toLowerCase();
-      byEmail.set(email, { email, name: u.name, role: u.role });
-    }
-  } catch {
-    // An unparseable seed is already tolerated by auth; the DB rows still list.
-  }
-  const { results } = await env.DB.prepare("SELECT email, name, role FROM users").all<{
-    email: string;
-    name: string;
-    role: Role;
-  }>();
-  for (const row of results)
-    byEmail.set(row.email, { email: row.email, name: row.name, role: row.role });
-
-  const users = Array.from(byEmail.values()).sort((a, b) => a.name.localeCompare(b.name));
-  return c.json({ users });
+  return c.json(await toMe(env, (await getUserRow(env, user.email)) ?? user));
 }

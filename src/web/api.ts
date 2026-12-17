@@ -2,7 +2,7 @@
  * Thin fetch wrapper over the API (spec §7). Every call is credentialed
  * (Cloudflare Access cookie) and JSON in/out. Non-2xx responses throw
  * ApiRequestError carrying the parsed ApiError body so callers can read
- * `now` (now_full) or `item` (calendar_failed) without a second request.
+ * `now` (now_full) without a second request.
  */
 import type {
   ApiError,
@@ -21,7 +21,6 @@ import type {
   ItemsResponse,
   ItemsView,
   Me,
-  NotificationsResponse,
   PatchItemBody,
   PatchMeBody,
   PromoteBody,
@@ -29,16 +28,12 @@ import type {
   PushKeyResponse,
   PushSubscribeBody,
   PushUnsubscribeBody,
-  ReassignBody,
   ReviewNextResponse,
   ReviewMode,
   ScheduleResurfaceBody,
-  SeenBody,
-  SeenResponse,
   SplitBody,
   SplitResponse,
   StatsResponse,
-  UsersResponse,
 } from "../shared/api";
 
 const BASE = "/api/v1";
@@ -76,7 +71,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiRequestError(res.status, body);
   }
 
-  // 201 and 204 both come back without a body (spec 14.5); res.json() would throw.
+  // 201 and 204 both come back without a body; res.json() would throw.
   const text = await res.text();
   if (!text) return undefined as T;
   return JSON.parse(text) as T;
@@ -84,10 +79,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export function getMe(): Promise<Me> {
   return request<Me>("/me");
-}
-
-export function getUsers(): Promise<UsersResponse> {
-  return request<UsersResponse>("/users");
 }
 
 export function patchMe(body: PatchMeBody): Promise<Me> {
@@ -104,13 +95,11 @@ export function createItem(body: CreateItemBody): Promise<Item> {
 
 export interface ListItemsParams {
   view: ItemsView;
-  assignee?: string;
   since?: string;
 }
 
 export function getItems(params: ListItemsParams): Promise<ItemsResponse> {
   const qs = new URLSearchParams({ view: params.view });
-  if (params.assignee) qs.set("assignee", params.assignee);
   if (params.since) qs.set("since", params.since);
   return request<ItemsResponse>(`/items?${qs.toString()}`);
 }
@@ -122,25 +111,6 @@ export function getItem(id: string): Promise<ItemDetailResponse> {
 export function patchItem(id: string, body: PatchItemBody): Promise<Item> {
   return request<Item>(`/items/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: JSON.stringify(body),
-  });
-}
-
-export function addToCalendar(id: string): Promise<Item> {
-  return request<Item>(`/items/${encodeURIComponent(id)}/calendar`, { method: "POST" });
-}
-
-export function removeFromCalendar(id: string): Promise<Item> {
-  return request<Item>(`/items/${encodeURIComponent(id)}/calendar`, { method: "DELETE" });
-}
-
-export function claimItem(id: string): Promise<Item> {
-  return request<Item>(`/items/${encodeURIComponent(id)}/claim`, { method: "POST" });
-}
-
-export function reassignItem(id: string, body: ReassignBody): Promise<Item> {
-  return request<Item>(`/items/${encodeURIComponent(id)}/reassign`, {
-    method: "POST",
     body: JSON.stringify(body),
   });
 }
@@ -224,11 +194,8 @@ export function getAttention(signal: AbortSignal): Promise<AttentionResponse> {
   return request<AttentionResponse>("/attention", { cache: "no-store", signal });
 }
 
-export function reviewNext(
-  assignee: "me" | "anyone",
-  mode: ReviewMode = "aging",
-): Promise<ReviewNextResponse> {
-  return request<ReviewNextResponse>(`/review/next?assignee=${assignee}&mode=${mode}`);
+export function reviewNext(mode: ReviewMode = "aging"): Promise<ReviewNextResponse> {
+  return request<ReviewNextResponse>(`/review/next?mode=${mode}`);
 }
 
 export function getEvents(params: {
@@ -249,18 +216,6 @@ export function getStats(days = 30): Promise<StatsResponse> {
 
 export function getDigest(): Promise<DigestResponse> {
   return request<DigestResponse>("/digest");
-}
-
-export function getNotifications(limit?: number): Promise<NotificationsResponse> {
-  const qs = limit ? `?limit=${limit}` : "";
-  return request<NotificationsResponse>(`/notifications${qs}`);
-}
-
-export function markNotificationsSeen(body: SeenBody = {}): Promise<SeenResponse> {
-  return request<SeenResponse>("/notifications/seen", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
 }
 
 export function getPushKey(): Promise<PushKeyResponse> {

@@ -39,8 +39,8 @@ export function Now() {
   const othersOpen = othersState.focusId === focusId && othersState.open;
 
   // The pin clears itself once the item it names has left Now (spec §10
-  // item 1): completed, demoted, or reassigned. Guarded against every poll
-  // re-firing the write, and against writing before the first load lands.
+  // item 1): completed, demoted, or otherwise gone. Guarded against every
+  // poll re-firing the write, and against writing before the first load lands.
   const clearedFocus = useRef<string | null>(null);
   useEffect(() => {
     if (loading || !focusId || !data) return;
@@ -221,7 +221,7 @@ export function Now() {
           <CaptureForm
             key={me.email}
             onSaved={(item) => {
-              if (item?.due_at && item.assignee === me.email) refreshDates();
+              if (item?.due_at) refreshDates();
             }}
           />
         </section>

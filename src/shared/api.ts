@@ -3,45 +3,27 @@
  * only file both halves import; keep it free of runtime dependencies.
  */
 
-export type Role = "member" | "guest";
 export type ItemState = "backlog" | "now" | "done" | "dropped";
 export type ItemIntent = "task" | "idea";
-export type Scope = "household" | "all";
 export type Size = "15m" | "1h" | "half_day" | "multi_day";
 export const SIZES: readonly Size[] = ["15m", "1h", "half_day", "multi_day"];
 
-export type DemoteReason = "blocked" | "not_today" | "wrong_size" | "swapped" | "reassigned";
+export type DemoteReason = "blocked" | "not_today" | "wrong_size" | "swapped";
 export const DEMOTE_REASONS: readonly DemoteReason[] = [
   "blocked",
   "not_today",
   "wrong_size",
   "swapped",
-  "reassigned",
 ];
-
-/** The `assignee` column: a user email or the literal 'anyone'. */
-export const ANYONE = "anyone";
 
 export interface User {
   email: string;
-  name: string;
-  role: Role;
   now_cap: number;
   prefs: Record<string, unknown>;
 }
 
 export interface Me extends User {
   now_count: number;
-}
-
-/** What one user is allowed to know about the others (GET /users). */
-export interface UserSummary {
-  email: string;
-  name: string;
-  role: Role;
-}
-export interface UsersResponse {
-  users: UserSummary[];
 }
 
 export interface Item {
@@ -51,12 +33,9 @@ export interface Item {
   state: ItemState;
   /** Older responses without an intent describe ordinary tasks. */
   intent?: ItemIntent;
-  assignee: string;
-  scope: Scope;
   is_look: boolean;
   size: Size | null;
   due_at: string | null;
-  calendar_uid: string | null;
   found: string | null;
   /**
    * Why a dropped item was dropped, read from its `dropped` event rather than
@@ -86,6 +65,10 @@ export interface Item {
   started_at?: string | null;
 }
 
+/**
+ * `claimed`, `reassigned` and `calendar_*` are no longer written; they remain
+ * in the history of items from when the list was shared and had a calendar.
+ */
 export type EventType =
   | "created"
   | "intent_changed"
@@ -136,13 +119,9 @@ export interface CreateItemBody {
   title: string;
   intent?: ItemIntent;
   note?: string;
-  assignee?: string;
-  scope?: Scope;
   due_at?: string | null;
   size?: Size | null;
   is_look?: boolean;
-  /** Opt the new item onto the shared calendar (R9). Needs due_at, else needs_due. */
-  calendar?: boolean;
   /** Who is capturing: defaults to 'web'. Service-token callers may say 'shortcut' or 'share'. */
   source?: CreateSource;
 }
@@ -151,7 +130,6 @@ export interface PatchItemBody {
   intent?: ItemIntent;
   title?: string;
   note?: string;
-  scope?: Scope;
   due_at?: string | null;
   size?: Size | null;
 }
@@ -161,9 +139,6 @@ export interface PatchMeBody {
   now_cap?: number;
 }
 
-export interface ReassignBody {
-  to: string;
-}
 export interface PromoteBody {
   swap_out?: string;
 }
@@ -289,48 +264,10 @@ export interface StatsBucket {
 }
 export interface StatsResponse extends StatsBucket {
   days: number;
-  per_user: Record<string, StatsBucket>;
 }
-
-// ---- notifications (spec §14) ---------------------------------------------
-// Derived from item_events, never stored. The only persisted state is the
-// reader's high-water mark, `prefs.notifications_seen_at`.
-
-/** Why an event concerns you (spec §14.1). */
-export type NotificationReason = "assigned" | "finished";
-
-/** Enough of the item to render a row without a second request. */
-export type NotificationItem = Pick<Item, "id" | "title" | "state" | "is_look">;
-
-export interface Notification {
-  /** The event that caused it; its `id` is also the notification's identity. */
-  event: ItemEvent;
-  item: NotificationItem;
-  reason: NotificationReason;
-  /** False once the event is at or before the reader's `seen_at`. */
-  unread: boolean;
-}
-
-export interface NotificationsResponse {
-  notifications: Notification[];
-  /** Every unread event in the window, not just this page. */
-  unread: number;
-  seen_at: string | null;
-}
-
-export interface SeenBody {
-  /** ISO 8601; defaults to now. The stored mark never moves backwards. */
-  at?: string;
-}
-export interface SeenResponse {
-  seen_at: string;
-}
-
-/** The prefs key holding the read high-water mark. */
-export const SEEN_AT_PREF = "notifications_seen_at";
 
 // ---- prefs keys -----------------------------------------------------------
-// Per-user settings live in `users.prefs` (spec §12: no new columns). The
+// Settings live in `users.prefs` (spec §12: no new columns). The
 // Worker reads the ones that drive a rule or the digest; the rest are the
 // frontend's.
 
@@ -350,7 +287,8 @@ export interface DigestResponse {
   body: string | null;
 }
 
-// ---- web push (spec §14.4) ------------------------------------------------
+// ---- web push (spec §14) --------------------------------------------------
+// Push carries only the daily digest.
 
 export interface PushKeyResponse {
   /** VAPID public key, base64url, for PushManager.subscribe(). Null when push is off. */
@@ -369,23 +307,19 @@ export interface PushUnsubscribeBody {
 export interface PushPayload {
   title: string;
   body: string;
-  /** In-app path to open on click, e.g. /items/<id>. */
+  /** In-app path to open on click. */
   url: string;
-  /** The item id, so a later push about the same item replaces this one. */
+  /** A later push with the same tag replaces this one. */
   tag: string;
 }
 
 export type ErrorCode =
-  | "needs_claim"
   | "needs_size"
   | "needs_reason"
   | "needs_found"
-  | "needs_due"
   | "now_full"
   | "invalid_transition"
-  | "forbidden_scope"
   | "not_found"
-  | "calendar_failed"
   | "ai_failed"
   | "bad_request"
   | "unauthorized"
@@ -397,6 +331,4 @@ export interface ApiError {
   message: string;
   /** Present on now_full so the client can offer a swap without another call. */
   now?: Item[];
-  /** Present on calendar_failed: the item write succeeded, only the calendar did not. */
-  item?: Item;
 }

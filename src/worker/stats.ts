@@ -23,43 +23,16 @@ function round(n: number | null, decimals: number): number | null {
   return Math.round(n * f) / f;
 }
 
-interface BucketOpts {
-  windowStart: string;
-  scopeAll: boolean;
-  /** For backlog age: filters items.assignee. For everything else:
-   * filters item_events.actor. Undefined = aggregate across everyone. */
-  email?: string;
-}
-
-async function computeBucket(env: Env, opts: BucketOpts): Promise<StatsBucket> {
-  const { windowStart, scopeAll, email } = opts;
-
-  // backlog_age_median_days
-  const backlogConditions = ["state = 'backlog'"];
-  const backlogParams: unknown[] = [];
-  if (scopeAll) backlogConditions.push("scope = 'all'");
-  if (email) {
-    backlogConditions.push("assignee = ?");
-    backlogParams.push(email);
-  }
+async function computeStats(env: Env, windowStart: string): Promise<StatsBucket> {
   const { results: backlogRows } = await env.DB.prepare(
-    `SELECT created_at FROM items WHERE ${backlogConditions.join(" AND ")}`,
-  )
-    .bind(...backlogParams)
-    .all<{ created_at: string }>();
+    "SELECT created_at FROM items WHERE state = 'backlog'",
+  ).all<{ created_at: string }>();
   const nowMs = Date.now();
   const backlogAges = backlogRows.map((r) => (nowMs - Date.parse(r.created_at)) / 86400000);
   const backlog_age_median_days = round(median(backlogAges), 1);
 
-  // Shared join/filter for event-based stats.
-  const eventConditions = ["e.at >= ?"];
+  const eventWhere = "e.at >= ?";
   const eventParams: unknown[] = [windowStart];
-  if (scopeAll) eventConditions.push("i.scope = 'all'");
-  if (email) {
-    eventConditions.push("e.actor = ?");
-    eventParams.push(email);
-  }
-  const eventWhere = eventConditions.join(" AND ");
 
   async function countEvents(type: string): Promise<number> {
     const row = await env.DB.prepare(
@@ -135,8 +108,6 @@ async function computeBucket(env: Env, opts: BucketOpts): Promise<StatsBucket> {
 }
 
 export async function getStats(c: AppContext): Promise<Response> {
-  const env = c.env;
-  const user = c.get("user");
   const daysParam = c.req.query("days");
   const days = daysParam !== undefined ? Number(daysParam) : 30;
   if (!Number.isInteger(days) || days < 1 || days > 365) {
@@ -144,22 +115,5 @@ export async function getStats(c: AppContext): Promise<Response> {
   }
 
   const windowStart = new Date(Date.now() - days * 86400000).toISOString();
-  const scopeAll = user.role === "guest";
-
-  const top = await computeBucket(env, { windowStart, scopeAll });
-
-  let emails: string[];
-  if (scopeAll) {
-    emails = [user.email];
-  } else {
-    const { results } = await env.DB.prepare("SELECT email FROM users").all<{ email: string }>();
-    emails = results.map((r) => r.email);
-  }
-
-  const per_user: Record<string, StatsBucket> = {};
-  for (const email of emails) {
-    per_user[email] = await computeBucket(env, { windowStart, scopeAll, email });
-  }
-
-  return c.json({ days, ...top, per_user });
+  return c.json({ days, ...(await computeStats(c.env, windowStart)) });
 }

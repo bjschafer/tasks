@@ -79,8 +79,7 @@ export function ResurfaceDialog({ item, onSubmit, onCancelSchedule, onClose }: P
           />
         </label>
         <p className="picker-hint">
-          It will return to Check-ins on this date. Its due date and household calendar will not
-          change.
+          It will return to Check-ins on this date. Its due date will not change.
         </p>
         {deadlineSooner && dueDate && (
           <p className="resurface-warning">

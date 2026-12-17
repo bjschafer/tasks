@@ -1,21 +1,11 @@
 import type { FormEvent } from "react";
 import { useMemo, useState } from "react";
 import type { Item } from "../../shared/api";
-import { ANYONE } from "../../shared/api";
 import { useApp } from "../App";
-import {
-  claimItem,
-  createItem,
-  dropItem,
-  getItems,
-  markLook,
-  reassignItem,
-  unmarkLook,
-} from "../api";
+import { createItem, dropItem, getItems, markLook, unmarkLook } from "../api";
 import { DropDialog } from "../components/DropDialog";
 import { ItemCard } from "../components/ItemCard";
 import { MoreMenu } from "../components/MoreMenu";
-import { ReassignDialog } from "../components/ReassignDialog";
 import { SizePicker } from "../components/SizePicker";
 import { SwapDialog } from "../components/SwapDialog";
 import { usePolling, usePromoteFlow } from "../hooks";
@@ -24,10 +14,10 @@ import type { BacklogSort } from "../sort";
 import { BACKLOG_SORTS, DEFAULT_BACKLOG_SORT, isBacklogSort, sortBacklog } from "../sort";
 
 /**
- * "default" = mine + anyone, the base backlog view (spec §10.2), shown
- * before any chip is picked. Picking a chip narrows to exactly that filter.
+ * "all" is the base backlog view, shown before any chip is picked. Picking a
+ * chip narrows to exactly that filter.
  */
-type Filter = "default" | "mine" | "anyone" | string;
+type Filter = "all" | "ideas";
 
 const SORT_PREF = "backlog_sort";
 
@@ -37,10 +27,10 @@ const SORT_PREF = "backlog_sort";
  * back to a filter you did not clear. Deliberately not a pref like the sort:
  * a fresh session should still open on the base view (spec §10.2).
  */
-let lastFilter: Filter = "default";
+let lastFilter: Filter = "all";
 
 export function Backlog() {
-  const { me, users, refreshMe, setPref, reportError } = useApp();
+  const { me, refreshMe, setPref, reportError } = useApp();
   const { route } = useRouter();
   const { data, refetch } = usePolling(() => getItems({ view: "backlog" }), []);
   const allItems = useMemo(() => data?.items ?? [], [data]);
@@ -53,7 +43,6 @@ export function Backlog() {
   const sort: BacklogSort = isBacklogSort(me.prefs[SORT_PREF])
     ? me.prefs[SORT_PREF]
     : DEFAULT_BACKLOG_SORT;
-  const [reassignTarget, setReassignTarget] = useState<Item | null>(null);
   const [dropTarget, setDropTarget] = useState<Item | null>(null);
   const [addTitle, setAddTitle] = useState("");
   const [ideaSearch, setIdeaSearch] = useState("");
@@ -63,8 +52,6 @@ export function Backlog() {
     refetch();
     refreshMe();
   });
-
-  const others = useMemo(() => users.filter((u) => u.email !== me.email), [users, me.email]);
 
   const visible = useMemo(() => {
     let items: Item[];
@@ -77,13 +64,11 @@ export function Backlog() {
             item.title.toLowerCase().includes(query) ||
             item.note.toLowerCase().includes(query)),
       );
-    } else if (filter === "default")
-      items = allItems.filter((i) => i.assignee === me.email || i.assignee === ANYONE);
-    else if (filter === "mine") items = allItems.filter((i) => i.assignee === me.email);
-    else if (filter === ANYONE) items = allItems.filter((i) => i.assignee === ANYONE);
-    else items = allItems.filter((i) => i.assignee === filter);
+    } else {
+      items = allItems;
+    }
     return sortBacklog(items, sort);
-  }, [allItems, filter, ideaSearch, me.email, sort]);
+  }, [allItems, filter, ideaSearch, sort]);
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -101,33 +86,11 @@ export function Backlog() {
     }
   };
 
-  const handleClaim = async (item: Item) => {
-    try {
-      await claimItem(item.id);
-      refetch();
-    } catch (err) {
-      reportError(err);
-    }
-  };
-
   const handleToggleLook = async (item: Item) => {
     try {
       if (item.is_look) await unmarkLook(item.id);
       else await markLook(item.id);
       refetch();
-    } catch (err) {
-      reportError(err);
-    }
-  };
-
-  const handleReassign = async (to: string) => {
-    if (!reassignTarget) return;
-    const target = reassignTarget;
-    setReassignTarget(null);
-    try {
-      await reassignItem(target.id, { to });
-      refetch();
-      refreshMe();
     } catch (err) {
       reportError(err);
     }
@@ -188,11 +151,11 @@ export function Backlog() {
       <div className="chip-row">
         <button
           type="button"
-          className={filter === "default" ? "chip active" : "chip"}
-          aria-pressed={filter === "default"}
-          onClick={() => setFilter("default")}
+          className={filter === "all" ? "chip active" : "chip"}
+          aria-pressed={filter === "all"}
+          onClick={() => setFilter("all")}
         >
-          Mine + Anyone
+          All
         </button>
         <button
           type="button"
@@ -202,33 +165,6 @@ export function Backlog() {
         >
           Ideas
         </button>
-        <button
-          type="button"
-          className={filter === "mine" ? "chip active" : "chip"}
-          aria-pressed={filter === "mine"}
-          onClick={() => setFilter("mine")}
-        >
-          Mine
-        </button>
-        <button
-          type="button"
-          className={filter === ANYONE ? "chip active" : "chip"}
-          aria-pressed={filter === ANYONE}
-          onClick={() => setFilter(ANYONE)}
-        >
-          Anyone
-        </button>
-        {others.map(({ email, name }) => (
-          <button
-            key={email}
-            type="button"
-            className={filter === email ? "chip active" : "chip"}
-            aria-pressed={filter === email}
-            onClick={() => setFilter(email)}
-          >
-            {name}
-          </button>
-        ))}
       </div>
       {visible.length === 0 && (
         <p className="empty-state">
@@ -240,7 +176,6 @@ export function Backlog() {
           <ItemCard
             key={item.id}
             item={item}
-            showOwner={(filter === "default" || filter === "ideas") && item.assignee !== me.email}
             showIntent={filter !== "ideas"}
             selected={route.name === "item" && route.id === item.id}
             actions={
@@ -248,10 +183,6 @@ export function Backlog() {
                 label={item.title}
                 actions={[
                   { label: "Add to Now", onSelect: () => promote.start(item) },
-                  ...(item.assignee === ANYONE
-                    ? [{ label: "Claim", onSelect: () => void handleClaim(item) }]
-                    : []),
-                  { label: "Reassign", onSelect: () => setReassignTarget(item) },
                   {
                     label: item.is_look ? "Unmark look" : "Mark look",
                     onSelect: () => void handleToggleLook(item),
@@ -274,13 +205,6 @@ export function Backlog() {
         error={promote.swapTarget?.error ?? null}
         onSelect={promote.chooseSwap}
         onClose={promote.cancel}
-      />
-      <ReassignDialog
-        open={reassignTarget !== null}
-        meEmail={me.email}
-        users={users}
-        onSelect={handleReassign}
-        onClose={() => setReassignTarget(null)}
       />
       <DropDialog item={dropTarget} onSubmit={handleDrop} onClose={() => setDropTarget(null)} />
     </div>

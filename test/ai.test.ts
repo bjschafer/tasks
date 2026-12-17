@@ -1,9 +1,7 @@
 import type { DraftItemsResponse } from "../src/shared/api";
 import { AI_MODEL, parseDraft, setModelRunner } from "../src/worker/ai";
 import { afterEach, describe, expect, it } from "vitest";
-import { api, as, serviceHeaders } from "./helpers";
-
-const BRAXTON = "braxton@cmdcentral.xyz";
+import { api, as, OWNER, serviceHeaders } from "./helpers";
 
 afterEach(() => {
   setModelRunner(null);
@@ -15,7 +13,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "look_followups" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "bad_request" });
@@ -26,7 +24,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "guess", text: "something" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(res.status).toBe(400);
   });
@@ -36,7 +34,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "split", text: "x".repeat(4001) },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(res.status).toBe(400);
   });
@@ -54,7 +52,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "look_followups", text: "found the furnace filter is clogged" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as DraftItemsResponse;
@@ -71,7 +69,6 @@ describe("POST /ai/draft-items", () => {
         { type: "reasoning", summary: [] },
         {
           type: "message",
-          role: "assistant",
           content: [{ type: "output_text", text: JSON.stringify({ items: [{ title: "task" }] }) }],
         },
       ],
@@ -80,7 +77,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "split", text: "a big blob of stuff to do" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as DraftItemsResponse;
@@ -101,7 +98,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "split", text: "whatever" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as DraftItemsResponse;
@@ -116,7 +113,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "split", text: "whatever" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: "ai_failed" });
@@ -128,7 +125,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "split", text: "whatever" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: "ai_failed" });
@@ -140,7 +137,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "split", text: "whatever" },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: "ai_failed" });
@@ -151,7 +148,7 @@ describe("POST /ai/draft-items", () => {
       "POST",
       "/ai/draft-items",
       { purpose: "split", text: "whatever" },
-      await serviceHeaders(BRAXTON),
+      await serviceHeaders(),
     );
     expect(res.status).toBe(403);
   });

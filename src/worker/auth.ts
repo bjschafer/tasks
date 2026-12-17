@@ -1,14 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { Next } from "hono";
-import type { Role } from "../shared/api";
-import { type AppContext, type UserRow, getUserRow, isKnownEmail } from "./db";
+import { type AppContext, type UserRow, getUserRow } from "./db";
 import { forbidden, unauthorized } from "./errors";
-
-interface SeedUser {
-  email: string;
-  name: string;
-  role: Role;
-}
 
 // Cached per isolate, keyed by team domain, per spec §7.1 (avoid refetching
 // the JWKS on every request).
@@ -23,41 +16,29 @@ function getJwks(teamDomain: string): ReturnType<typeof createRemoteJWKSet> {
   return jwks;
 }
 
-function parseSeed(env: Env): SeedUser[] {
-  try {
-    return JSON.parse(env.USERS_SEED) as SeedUser[];
-  } catch {
-    return [];
-  }
-}
-
-/** Load the user row, provisioning one from USERS_SEED (or a guest default)
- * on first sight, per spec §7.1. */
-async function loadOrProvisionUser(env: Env, email: string): Promise<UserRow> {
+async function loadOrProvisionOwner(env: Env, email: string): Promise<UserRow> {
   const existing = await getUserRow(env, email);
   if (existing) return existing;
 
-  const seeded = parseSeed(env).find((u) => u.email.toLowerCase() === email);
-  const name = seeded?.name ?? email.split("@")[0] ?? email;
-  const role: Role = seeded?.role ?? "guest";
   const created_at = new Date().toISOString();
   await env.DB.prepare(
-    "INSERT INTO users (email, name, role, now_cap, prefs, created_at) VALUES (?, ?, ?, 5, '{}', ?)",
+    "INSERT INTO users (email, now_cap, prefs, created_at) VALUES (?, 5, '{}', ?)",
   )
-    .bind(email, name, role, created_at)
+    .bind(email, created_at)
     .run();
-  return { email, name, role, now_cap: 5, prefs: {}, created_at };
+  return { email, now_cap: 5, prefs: {}, created_at };
 }
 
 export async function authMiddleware(c: AppContext, next: Next): Promise<Response | void> {
   const env = c.env;
-  let actorEmail: string | null = null;
+  const owner = env.OWNER_EMAIL.trim().toLowerCase();
+  let actorEmail: string;
   let kind: "user" | "service" = "user";
 
   if (env.DEV_ACTOR) {
     // Local-dev bypass, only ever set from .dev.vars; production vars never
     // set it, so this branch is unreachable in production.
-    actorEmail = env.DEV_ACTOR.toLowerCase();
+    actorEmail = env.DEV_ACTOR.trim().toLowerCase();
   } else {
     const token = c.req.header("Cf-Access-Jwt-Assertion");
     if (!token) throw unauthorized();
@@ -77,18 +58,15 @@ export async function authMiddleware(c: AppContext, next: Next): Promise<Respons
       actorEmail = email;
     } else if (commonName) {
       // Service-token identity: Access carries no email, only common_name.
+      // Capture clients act for the owner.
       kind = "service";
-      const xActor = c.req.header("X-Actor");
-      if (!xActor) throw forbidden();
-      const candidate = xActor.trim().toLowerCase();
-      if (!(await isKnownEmail(env, candidate))) throw forbidden();
-      actorEmail = candidate;
+      actorEmail = owner;
     } else {
       throw unauthorized();
     }
   }
 
-  if (!actorEmail) throw unauthorized();
+  if (!owner || actorEmail !== owner) throw forbidden();
 
   if (kind === "service") {
     // Service callers may only hit POST /api/v1/items (spec §7.1 / §2).
@@ -97,8 +75,7 @@ export async function authMiddleware(c: AppContext, next: Next): Promise<Respons
     }
   }
 
-  const user = await loadOrProvisionUser(env, actorEmail);
-  c.set("user", user);
+  c.set("user", await loadOrProvisionOwner(env, owner));
   c.set("kind", kind);
   await next();
 }

@@ -37,7 +37,7 @@
   // model, in dev and in tests alike (tests stub src/worker/ai.ts's runner).
   "ai": { "binding": "AI", "remote": true },
 
-  // Non-secret config. Secrets (FASTMAIL_*) are `wrangler secret put` values,
+  // Non-secret config. Secrets (VAPID_*) are `wrangler secret put` values,
   // never here; local dev supplies them via .dev.vars (see .dev.vars.example).
   "vars": {
     // Cloudflare Access: the team domain that issues Cf-Access-Jwt-Assertion
@@ -45,12 +45,9 @@
     // ~/development/infrastructure/tf-cloudflare, output `tasks_access_aud`).
     "ACCESS_TEAM_DOMAIN": "cmdcentral.cloudflareaccess.com",
     "ACCESS_AUD": "275091f6a0e3f21776906695d3c114e1a93f52d69625848f0b181832b8ce16ee",
-    // Public URL, used to link calendar events back to items.
-    "APP_URL": "https://tasks.cmdcentral.net",
-    // Seed users (spec §3). Applied lazily: an authenticated email that has no
-    // users row gets one from here, or role=guest if it is not listed. Keep in
-    // sync with local.tasks_users in the terraform repo (the Access allow-list).
-    "USERS_SEED": "[{\"email\":\"braxton@cmdcentral.xyz\",\"name\":\"Braxton\",\"role\":\"member\"},{\"email\":\"jacqueline.schafer@cmdcentral.xyz\",\"name\":\"Jackie\",\"role\":\"member\"},{\"email\":\"anthony@tmaggio.net\",\"name\":\"Tony\",\"role\":\"guest\"}]",
+    // The one user. Any other Access identity gets 403; keep the Access
+    // allow-list in the terraform repo (local.tasks_users) to just this email.
+    "OWNER_EMAIL": "braxton@cmdcentral.xyz",
   },
 
   "observability": {

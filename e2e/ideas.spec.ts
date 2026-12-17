@@ -39,7 +39,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/add");
 });
 
-test("expanded capture saves an idea with household visibility and the default stays a task", async ({
+test("expanded capture saves an idea and the default stays a task", async ({
   page,
   request,
 }, testInfo) => {
@@ -51,15 +51,13 @@ test("expanded capture saves an idea with household visibility and the default s
   await thought.fill(idea);
   await page.getByText("Details", { exact: true }).click();
   await page.getByRole("checkbox", { name: "Just an idea" }).check();
-  await expect(page.getByText("Visible to household members.")).toBeVisible();
   await expect(page.getByLabel("Due date")).toHaveCount(0);
-  await expect(page.getByRole("checkbox", { name: "Share with Tony" })).not.toBeChecked();
   await save.click();
   await expect(page.getByText("Saved to the backlog.")).toBeVisible();
 
   await expect
     .poll(() => backlogItem(request, idea))
-    .toMatchObject({ intent: "idea", state: "backlog", scope: "household", due_at: null });
+    .toMatchObject({ intent: "idea", state: "backlog", due_at: null });
 
   // The idea choice does not stick: the next plain capture is an ordinary task.
   await expect(thought).toHaveValue("");
@@ -68,7 +66,7 @@ test("expanded capture saves an idea with household visibility and the default s
   await expect(page.getByText("Saved to the backlog.")).toBeVisible();
   await expect
     .poll(() => backlogItem(request, task))
-    .toMatchObject({ state: "backlog", scope: "household", intent: "task" });
+    .toMatchObject({ state: "backlog", intent: "task" });
 });
 
 test("an idea keeps the rest of the thought as its note", async ({ page, request }, testInfo) => {

@@ -6,34 +6,24 @@ import type { AuthVars } from "./db";
 import { getDigest, runDigest } from "./digest";
 import { ApiError } from "./errors";
 import { listEvents } from "./events";
-import {
-  addToCalendar,
-  createItem,
-  getItem,
-  listItems,
-  patchItem,
-  removeFromCalendar,
-} from "./items";
-import { listNotifications, markNotificationsSeen } from "./notifications";
+import { createItem, getItem, listItems, patchItem } from "./items";
 import { getPushKey, subscribe, unsubscribe } from "./push";
 import { cancelResurface, scheduleResurface } from "./resurfacing";
 import { reviewNext } from "./review";
 import { getStats } from "./stats";
 import {
-  claim,
   complete,
   demote,
   drop,
   keep,
   markLook,
   promote,
-  reassign,
   restore,
   split,
   start,
   unmarkLook,
 } from "./transitions";
-import { getMe, listUsers, patchMe } from "./users";
+import { getMe, patchMe } from "./users";
 
 const api = new Hono<{ Bindings: Env; Variables: AuthVars }>();
 
@@ -45,15 +35,12 @@ api.use("*", authMiddleware);
 
 api.get("/me", getMe);
 api.patch("/me", patchMe);
-api.get("/users", listUsers);
 
 api.post("/items", createItem);
 api.get("/items", listItems);
 api.get("/items/:id", getItem);
 api.patch("/items/:id", patchItem);
 
-api.post("/items/:id/claim", claim);
-api.post("/items/:id/reassign", reassign);
 api.post("/items/:id/mark-look", markLook);
 api.post("/items/:id/unmark-look", unmarkLook);
 api.post("/items/:id/promote", promote);
@@ -66,8 +53,6 @@ api.post("/items/:id/complete", complete);
 api.post("/items/:id/drop", drop);
 api.post("/items/:id/restore", restore);
 api.post("/items/:id/split", split);
-api.post("/items/:id/calendar", addToCalendar);
-api.delete("/items/:id/calendar", removeFromCalendar);
 
 api.get("/review/next", reviewNext);
 api.get("/digest", getDigest);
@@ -75,8 +60,6 @@ api.get("/events", listEvents);
 api.get("/attention", getAttention);
 api.get("/stats", getStats);
 
-api.get("/notifications", listNotifications);
-api.post("/notifications/seen", markNotificationsSeen);
 api.get("/push/key", getPushKey);
 api.post("/push/subscriptions", subscribe);
 api.delete("/push/subscriptions", unsubscribe);

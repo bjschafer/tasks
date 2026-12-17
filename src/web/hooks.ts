@@ -1,7 +1,7 @@
 import type { DependencyList } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiError, AttentionResponse, Item, Size } from "../shared/api";
-import { ApiRequestError, claimItem, getAttention, patchItem, promoteItem } from "./api";
+import { ApiRequestError, getAttention, patchItem, promoteItem } from "./api";
 
 interface PollingResult<T> {
   data: T | null;
@@ -151,11 +151,6 @@ interface PromoteFlowState {
  * item is unsized and not a look (R3), then promote; on now_full (R5) show
  * the swap dialog and retry with swap_out. The frontend never blocks the
  * promote call itself, only collects the input the API needs.
- *
- * needs_claim (R2) is answered the same way: promoting into your own Now can
- * only mean you are taking the item, so claim and retry once rather than
- * making the user press Claim and then Promote again. The claim is a normal
- * event, so it shows in the item's history and Reassign undoes it.
  */
 export function usePromoteFlow(reportError: (err: unknown) => void, onDone: () => void) {
   const [state, setState] = useState<PromoteFlowState>({ sizeTarget: null, swapTarget: null });
@@ -164,13 +159,7 @@ export function usePromoteFlow(reportError: (err: unknown) => void, onDone: () =
     async (item: Item, swapOut?: string) => {
       const body = swapOut ? { swap_out: swapOut } : {};
       try {
-        try {
-          await promoteItem(item.id, body);
-        } catch (err) {
-          if (!(err instanceof ApiRequestError) || err.code !== "needs_claim") throw err;
-          await claimItem(item.id);
-          await promoteItem(item.id, body);
-        }
+        await promoteItem(item.id, body);
         setState({ sizeTarget: null, swapTarget: null });
         onDone();
       } catch (err) {

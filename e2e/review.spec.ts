@@ -8,9 +8,8 @@ import type { Item, Me, PromoteResponse } from "../src/shared/api";
  *
  * - Backlog: fully real. 7-day backdating is not possible through the API
  *   (§7.2's "untouched" window is fixed, not a pref), so there is no way to
- *   make a freshly-created item actually show up in the queue; this only
- *   exercises the Mine/Anyone chips, which are real regardless of what the
- *   queue holds.
+ *   make a freshly-created item actually show up in the queue; the single
+ *   queue request and its mode are still exercised.
  * - Now (R11 stale): the API's "stale" flag needs a Now item untouched for
  *   `now_stale_days`, which again means waiting real days. Instead, a real
  *   item is seeded and GET /review/next is intercepted to hand it back
@@ -41,8 +40,6 @@ async function api<T>(
   });
   const body = await res.text();
   const parsed = body ? (JSON.parse(body) as Record<string, unknown>) : null;
-  // The local dev worker has no calendar; the item is saved regardless.
-  if (!res.ok() && parsed?.error === "calendar_failed" && parsed.item) return parsed.item as T;
   if (!res.ok()) throw new Error(`${init?.method ?? "GET"} ${path} -> ${res.status()} ${body}`);
   return parsed as T;
 }
@@ -67,29 +64,20 @@ test.afterAll(async ({ request }) => {
   }
 });
 
-test("the Mine/Anyone chips switch the review queue", async ({ page, request }) => {
-  const title = `Review chip check ${Date.now()}`;
+test("Review uses the single queue", async ({ page, request }) => {
+  const title = `Review queue check ${Date.now()}`;
   const created = await api<Item>(request, "/items", {
     method: "POST",
     data: { title, source: "web" },
   });
 
+  const reviewRequest = page.waitForRequest((req) => req.url().includes("/api/v1/review/next"));
   await page.goto("/review");
+  const requestUrl = new URL((await reviewRequest).url());
+  expect([...requestUrl.searchParams.keys()]).toEqual(["mode"]);
+  expect(requestUrl.searchParams.get("mode")).toBe("aging");
   await expect(page.getByRole("heading", { name: "Review", level: 1 })).toBeVisible();
-
-  const mineChip = page.getByRole("button", { name: "Mine", exact: true });
-  const anyoneChip = page.getByRole("button", { name: "Anyone", exact: true });
-  await expect(mineChip).toBeVisible();
-  await expect(anyoneChip).toBeVisible();
-  await expect(mineChip).toHaveAttribute("aria-pressed", "true");
-
-  const anyoneRequest = page.waitForRequest(
-    (req) => req.url().includes("/api/v1/review/next") && req.url().includes("assignee=anyone"),
-  );
-  await anyoneChip.click();
-  await anyoneRequest;
-  await expect(anyoneChip).toHaveAttribute("aria-pressed", "true");
-  await expect(mineChip).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".review-mode-row a")).toHaveCount(2);
 
   // Leave this direct capture out of the new recent queue for later tests.
   await api(request, `/items/${created.id}/keep`, { method: "POST" });
@@ -337,7 +325,7 @@ test("a Now check-in offers plain choices, and keep calls the real API", async (
   await keepRequest;
 
   // The mocked route keeps handing back the same id; Review's safety net
-  // reports the failed advance rather than claiming the queue is empty.
+  // reports the failed advance rather than saying the queue is empty.
   await expect(page.getByText("Could not load the next item.", { exact: false })).toBeVisible();
   await expect(page.getByText("Nothing needs a check-in.", { exact: false })).toHaveCount(0);
 });

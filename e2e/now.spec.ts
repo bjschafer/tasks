@@ -32,13 +32,11 @@ async function api<T>(
   });
   const body = await res.text();
   const parsed = body ? (JSON.parse(body) as Record<string, unknown>) : null;
-  // The local dev worker has no calendar; the item is saved regardless.
-  if (!res.ok() && parsed?.error === "calendar_failed" && parsed.item) return parsed.item as T;
   if (!res.ok()) throw new Error(`${init?.method ?? "GET"} ${path} -> ${res.status()} ${body}`);
   return parsed as T;
 }
 
-/** Now is per-person and capped, so a promote needs the room first. */
+/** Now is capped, so a promote needs the room first. */
 async function clearNow(request: APIRequestContext) {
   const { items } = await api<ItemsResponse>(request, "/items?view=now");
   await Promise.all(

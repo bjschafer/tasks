@@ -1,6 +1,6 @@
 import { applyD1Migrations, env } from "cloudflare:test";
 import { beforeEach } from "vitest";
-import { installFetchMock, resetCalendarMock } from "./helpers";
+import { installFetchMock } from "./helpers";
 
 await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 installFetchMock();
@@ -14,5 +14,4 @@ beforeEach(async () => {
     env.DB.prepare("DELETE FROM push_subscriptions"),
     env.DB.prepare("DELETE FROM users"),
   ]);
-  resetCalendarMock();
 });

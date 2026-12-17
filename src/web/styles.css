@@ -210,21 +210,18 @@ button:disabled {
   cursor: default;
 }
 
-/* Lists share divider lines. Focus and selection mark an active row, not an owner. */
-.item-list,
-.notification-list {
+/* Lists share divider lines. Focus and selection mark an active row. */
+.item-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.item-card,
-.notification-row {
+.item-card {
   border-bottom: 1px solid var(--border);
 }
 
-.item-card:first-child,
-.notification-row:first-child {
+.item-card:first-child {
   border-top: 1px solid var(--border);
 }
 
@@ -275,10 +272,6 @@ button:disabled {
   gap: 2px 10px;
   color: var(--text-dim);
   font-size: 0.8125rem;
-}
-
-.item-owner {
-  font-weight: 600;
 }
 
 .badge-look,
@@ -628,21 +621,6 @@ textarea {
   padding: 0 4px;
 }
 
-/* Sits inside the due fieldset but acts on its own: the checkbox posts
-   immediately rather than waiting for Save. */
-.calendar-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-}
-
-.calendar-error {
-  color: var(--danger);
-  font-size: 0.85em;
-}
-
 .resurface-warning {
   color: var(--danger);
   font-size: 0.9em;
@@ -806,7 +784,7 @@ textarea {
 
 .timeline-item {
   display: grid;
-  grid-template-columns: auto auto 1fr;
+  grid-template-columns: auto 1fr;
   gap: 8px;
   align-items: baseline;
   font-size: 0.875em;
@@ -817,11 +795,6 @@ textarea {
 .timeline-time {
   color: var(--text-dim);
   white-space: nowrap;
-}
-
-.timeline-actor {
-  color: var(--text-dim);
-  font-weight: 600;
 }
 
 /* Dialogs */
@@ -911,7 +884,7 @@ dialog.picker-dialog::backdrop {
 
 .review-mode-row a:where(.chip) {
   /* Links do not get a button's native content centering. Make their
-     44px tap target center its label just like the Mine / Anyone buttons. */
+     44px tap target center its label just like the other chips. */
   display: inline-flex;
   align-items: center;
   text-decoration: none;
@@ -1040,26 +1013,6 @@ dialog.picker-dialog::backdrop {
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
-.nav-link:has(.nav-badge) {
-  flex-grow: 1.35;
-}
-
-.nav-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  margin-left: 3px;
-  border-radius: 999px;
-  background: var(--tint);
-  color: var(--accent);
-  font-size: 0.7em;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
 .nav-help {
   flex: 0 0 var(--tap-min);
   font-size: 1.1em;
@@ -1095,8 +1048,7 @@ dialog.picker-dialog::backdrop {
     max-width: var(--wide-column);
   }
 
-  .nav-link,
-  .nav-link:has(.nav-badge) {
+  .nav-link {
     flex: 0 0 auto;
     padding: 10px 10px;
     min-height: calc(var(--nav-height) - 1px);
@@ -1244,59 +1196,28 @@ dialog.picker-dialog::backdrop {
   color: var(--accent);
 }
 
-/* Inbox */
+/* Daily digest and push, shown in the Now settings dialog */
 .push-control {
-  margin-bottom: 16px;
+  display: flex;
 }
 
 .push-denied {
   color: var(--text-dim);
   font-size: 0.875em;
-  margin: 0 0 16px;
+  margin: 0;
 }
 
-.notification-row.unread {
-  background: var(--tint);
-}
-
-.notification-link {
+.digest-section {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 12px;
-  padding: 12px;
-  min-height: var(--tap-min);
-  text-decoration: none;
-  color: var(--text);
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
 }
 
-.notification-text {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.notification-link:hover .notification-item {
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
-}
-
-.notification-item {
-  font-weight: 600;
-}
-
-.notification-meta {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-  color: var(--text-dim);
-  font-size: 0.8125rem;
-  white-space: nowrap;
-}
-
-.notification-unread {
-  color: var(--accent);
-  font-weight: 600;
+.digest-section h3 {
+  margin: 0;
+  font-size: 1rem;
 }
 
 /* ---- Patterns ---- */
@@ -1467,7 +1388,7 @@ dialog.picker-dialog::backdrop {
 }
 
 .attention .attention-returns,
-.attention .attention-scope {
+.attention .attention-caption {
   margin-top: 8px;
 }
 
@@ -1526,21 +1447,9 @@ dialog.picker-dialog::backdrop {
 }
 
 .digest-control {
-  margin-bottom: 16px;
-  padding: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.digest-control label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 
 .digest-preview {

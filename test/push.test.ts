@@ -2,10 +2,7 @@ import { env } from "cloudflare:test";
 import type { PushPayload } from "../src/shared/api";
 import { describe, expect, it } from "vitest";
 import { encryptPayload, sendPushTo } from "../src/worker/push";
-import { api, as } from "./helpers";
-
-const BRAXTON = "braxton@cmdcentral.xyz";
-const JACKIE = "jacqueline.schafer@cmdcentral.xyz";
+import { api, as, OWNER } from "./helpers";
 
 function base64url(bytes: Uint8Array): string {
   let binary = "";
@@ -54,8 +51,8 @@ describe("push payload encryption (RFC 8291 round trip)", () => {
     const authSecret = crypto.getRandomValues(new Uint8Array(16));
 
     const payload: PushPayload = {
-      title: "Jackie",
-      body: "vacuum the hallway",
+      title: "Tasks",
+      body: "Now: 1",
       url: "/items/abc123",
       tag: "abc123",
     };
@@ -154,14 +151,14 @@ function fakeExecutionCtx(): {
 async function insertSubscription(p256dh: string, auth: string): Promise<void> {
   const now = new Date().toISOString();
   await env.DB.prepare(
-    "INSERT INTO users (email, name, role, now_cap, prefs, created_at) VALUES (?, ?, 'member', 5, '{}', ?) ON CONFLICT(email) DO NOTHING",
+    "INSERT INTO users (email, now_cap, prefs, created_at) VALUES (?, 5, '{}', ?) ON CONFLICT(email) DO NOTHING",
   )
-    .bind(BRAXTON, "Braxton", now)
+    .bind(OWNER, now)
     .run();
   await env.DB.prepare(
     "INSERT INTO push_subscriptions (endpoint, email, p256dh, auth, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
   )
-    .bind(ENDPOINT, BRAXTON, p256dh, auth, "test-agent", now)
+    .bind(ENDPOINT, OWNER, p256dh, auth, "test-agent", now)
     .run();
 }
 
@@ -181,9 +178,9 @@ describe("sendPushTo", () => {
     pushCalls = [];
     pushResponseStatus = 201;
     const first = fakeExecutionCtx();
-    sendPushTo(env, first.ctx, BRAXTON, {
-      title: "Jackie",
-      body: "clean the bathroom",
+    sendPushTo(env, first.ctx, OWNER, {
+      title: "Tasks",
+      body: "Now: 1",
       url: "/items/abc",
       tag: "abc",
     });
@@ -209,7 +206,7 @@ describe("sendPushTo", () => {
     pushCalls = [];
     pushResponseStatus = 410;
     const second = fakeExecutionCtx();
-    sendPushTo(env, second.ctx, BRAXTON, { title: "x", body: "y", url: "/items/abc", tag: "abc" });
+    sendPushTo(env, second.ctx, OWNER, { title: "x", body: "y", url: "/items/abc", tag: "abc" });
     await second.flush();
 
     expect(pushCalls).toHaveLength(1);
@@ -230,7 +227,7 @@ describe("sendPushTo", () => {
     const { ctx, tasks } = fakeExecutionCtx();
 
     expect(() =>
-      sendPushTo(stubEnv, ctx, BRAXTON, { title: "t", body: "b", url: "/items/x", tag: "x" }),
+      sendPushTo(stubEnv, ctx, OWNER, { title: "t", body: "b", url: "/items/x", tag: "x" }),
     ).not.toThrow();
 
     // No background work should even have been scheduled.
@@ -243,7 +240,7 @@ describe("sendPushTo", () => {
 
 describe("push subscription endpoints", () => {
   it("GET /push/key returns the configured VAPID public key", async () => {
-    const res = await api("GET", "/push/key", undefined, await as(BRAXTON));
+    const res = await api("GET", "/push/key", undefined, await as(OWNER));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ key: env.VAPID_PUBLIC_KEY });
   });
@@ -253,7 +250,7 @@ describe("push subscription endpoints", () => {
       "POST",
       "/push/subscriptions",
       { endpoint: "http://insecure.test/x", keys: { p256dh: "a", auth: "b" } },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(insecure.status).toBe(400);
 
@@ -261,7 +258,7 @@ describe("push subscription endpoints", () => {
       "POST",
       "/push/subscriptions",
       { endpoint: `https://${PUSH_HOST}/missing-keys` },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(missingKeys.status).toBe(400);
   });
@@ -272,7 +269,7 @@ describe("push subscription endpoints", () => {
       "POST",
       "/push/subscriptions",
       { endpoint, keys: { p256dh: "p1", auth: "a1" } },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(create.status).toBe(201);
 
@@ -280,7 +277,7 @@ describe("push subscription endpoints", () => {
       "POST",
       "/push/subscriptions",
       { endpoint, keys: { p256dh: "p2", auth: "a2" } },
-      await as(BRAXTON),
+      await as(OWNER),
     );
     expect(resubscribe.status).toBe(201);
     const row = await env.DB.prepare("SELECT p256dh FROM push_subscriptions WHERE endpoint = ?")
@@ -288,14 +285,19 @@ describe("push subscription endpoints", () => {
       .first<{ p256dh: string }>();
     expect(row?.p256dh).toBe("p2");
 
-    const wrongOwner = await api("DELETE", "/push/subscriptions", { endpoint }, await as(JACKIE));
-    expect(wrongOwner.status).toBe(204);
+    const other = await api(
+      "DELETE",
+      "/push/subscriptions",
+      { endpoint },
+      await as("someone@example.com"),
+    );
+    expect(other.status).toBe(403);
     const stillThere = await env.DB.prepare("SELECT * FROM push_subscriptions WHERE endpoint = ?")
       .bind(endpoint)
       .first();
     expect(stillThere).not.toBeNull();
 
-    const owner = await api("DELETE", "/push/subscriptions", { endpoint }, await as(BRAXTON));
+    const owner = await api("DELETE", "/push/subscriptions", { endpoint }, await as(OWNER));
     expect(owner.status).toBe(204);
     const gone = await env.DB.prepare("SELECT * FROM push_subscriptions WHERE endpoint = ?")
       .bind(endpoint)

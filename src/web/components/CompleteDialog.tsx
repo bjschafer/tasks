@@ -171,9 +171,7 @@ export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
                 />
               </label>
             )}
-            <p className="picker-hint">
-              A copy lands in the backlog, due that day, and on the calendar.
-            </p>
+            <p className="picker-hint">A copy lands in the backlog, due that day.</p>
           </>
         )}
         <div className="dialog-actions">
