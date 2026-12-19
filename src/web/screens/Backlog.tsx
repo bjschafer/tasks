@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { Item } from "../../shared/api";
 import { useApp } from "../App";
 import { createItem, dropItem, getItems, markLook, unmarkLook } from "../api";
+import { CompleteDialog } from "../components/CompleteDialog";
 import { DropDialog } from "../components/DropDialog";
 import { ItemCard } from "../components/ItemCard";
 import { MoreMenu } from "../components/MoreMenu";
@@ -30,7 +31,7 @@ const SORT_PREF = "backlog_sort";
  */
 let lastFilter: Filter = "all";
 
-export function Backlog() {
+export function Backlog({ onSelectedComplete }: { onSelectedComplete?: () => void }) {
   const { me, refreshMe, setPref, reportError } = useApp();
   const { route } = useRouter();
   const { data, refetch } = usePolling(() => getItems({ view: "backlog" }), []);
@@ -44,6 +45,7 @@ export function Backlog() {
   const sort: BacklogSort = isBacklogSort(me.prefs[SORT_PREF])
     ? me.prefs[SORT_PREF]
     : DEFAULT_BACKLOG_SORT;
+  const [completeTarget, setCompleteTarget] = useState<Item | null>(null);
   const [dropTarget, setDropTarget] = useState<Item | null>(null);
   const [addTitle, setAddTitle] = useState("");
   const [ideaSearch, setIdeaSearch] = useState("");
@@ -195,6 +197,7 @@ export function Backlog() {
                 label={item.title}
                 actions={[
                   { label: "Add to Now", onSelect: () => promote.start(item) },
+                  { label: "Complete", onSelect: () => setCompleteTarget(item) },
                   {
                     label: item.is_look ? "Unmark look" : "Mark look",
                     onSelect: () => void handleToggleLook(item),
@@ -217,6 +220,18 @@ export function Backlog() {
         error={promote.swapTarget?.error ?? null}
         onSelect={promote.chooseSwap}
         onClose={promote.cancel}
+      />
+      <CompleteDialog
+        item={completeTarget}
+        onDone={() => {
+          if (route.name === "item" && route.id === completeTarget?.id && onSelectedComplete) {
+            onSelectedComplete();
+          } else {
+            refetch();
+          }
+        }}
+        onClose={() => setCompleteTarget(null)}
+        onError={reportError}
       />
       <DropDialog item={dropTarget} onSubmit={handleDrop} onClose={() => setDropTarget(null)} />
     </div>

@@ -218,6 +218,52 @@ test("the row actions open with the keyboard and close on Escape", async ({ page
   await expect(more).toBeFocused();
 });
 
+for (const intent of ["task", "idea"] as const) {
+  test(`complete an unsized ${intent} from the backlog without promoting it`, async ({
+    page,
+    request,
+  }) => {
+    const item = await api<Item>(request, "/items", {
+      method: "POST",
+      data: { title: `Already done ${intent} ${Date.now()}`, intent },
+    });
+    await page.goto("/backlog");
+    const card = page.locator(".item-card", { hasText: item.title });
+    await card.getByRole("button", { name: `More actions for ${item.title}` }).click();
+    await card.getByRole("button", { name: "Complete", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(item.title);
+    await dialog.getByRole("button", { name: "Complete", exact: true }).click();
+
+    await expect(card).toHaveCount(0);
+    const done = await api<ItemDetailResponse>(request, `/items/${item.id}`);
+    expect(done).toMatchObject({ state: "done", intent, size: null, promoted_at: null });
+    expect(done.events.map((event) => event.type).sort()).toEqual(["completed", "created"]);
+  });
+}
+
+test("completing a backlog Look from detail records findings and creates follow-ups", async ({
+  page,
+  request,
+}) => {
+  const item = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title: `Check the tap ${Date.now()}`, is_look: true },
+  });
+  const followUp = `Buy a washer ${item.id}`;
+  await page.goto(`/items/${item.id}`);
+  await page.getByRole("button", { name: "Complete", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("What did you find").fill("Worn washer");
+  await dialog.getByRole("button", { name: "Add another" }).click();
+  await dialog.getByPlaceholder("Title").fill(followUp);
+  await dialog.getByRole("button", { name: "Complete", exact: true }).click();
+  await expect(page.locator(".detail-summary")).toContainText("Done");
+  await expect(page.locator(".detail-summary")).toContainText("Worn washer");
+  const { items } = await api<ItemsResponse>(request, "/items?view=backlog");
+  expect(items.find((i) => i.spawned_from === item.id)?.title).toBe(followUp);
+});
+
 test("the item page can move an item without going back to a list", async ({ page, request }) => {
   await clearNow(request);
   const title = `Act here ${Date.now()}`;
@@ -288,6 +334,27 @@ test("the backlog sort reorders the list and survives a reload", async ({ page, 
 
 test.describe("wide screens", () => {
   test.use({ viewport: { width: 1440, height: 950 } });
+
+  test("completing an idea from detail refreshes the adjacent backlog", async ({
+    page,
+    request,
+  }) => {
+    const idea = await api<Item>(request, "/items", {
+      method: "POST",
+      data: { title: `Finished idea ${Date.now()}`, intent: "idea" },
+    });
+    await page.goto(`/items/${idea.id}`);
+    const card = page.locator(".item-card", { hasText: idea.title });
+    await expect(card).toBeVisible();
+    await page.getByRole("button", { name: "Complete", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Complete", exact: true }).click();
+    await expect(page).toHaveURL("/backlog");
+    await expect(card).toHaveCount(0);
+    expect(await api<Item>(request, `/items/${idea.id}`)).toMatchObject({
+      state: "done",
+      intent: "idea",
+    });
+  });
 
   test("opening an item keeps its list beside it", async ({ page, request }) => {
     const title = `Two pane ${Date.now()}`;

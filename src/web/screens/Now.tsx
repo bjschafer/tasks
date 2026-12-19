@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { DemoteReason, Item, RepeatInput, SpawnInput } from "../../shared/api";
+import type { DemoteReason, Item } from "../../shared/api";
 import { FOCUS_ITEM_PREF } from "../../shared/api";
 import { useApp } from "../App";
-import { completeItem, demoteItem, getItems, startItem } from "../api";
+import { demoteItem, getItems, startItem } from "../api";
 import { Attention } from "../components/Attention";
 import { CaptureForm } from "../components/CaptureForm";
 import { CompleteDialog } from "../components/CompleteDialog";
@@ -99,24 +99,6 @@ export function Now() {
     try {
       await demoteItem(target.id, { reason });
       refetch();
-      refreshMe();
-    } catch (err) {
-      reportError(err);
-    }
-  };
-
-  const handleComplete = async (
-    found: string | undefined,
-    spawns: SpawnInput[],
-    repeat?: RepeatInput,
-  ) => {
-    if (!completeTarget) return;
-    const target = completeTarget;
-    setCompleteTarget(null);
-    try {
-      await completeItem(target.id, { found, spawn: spawns.length ? spawns : undefined, repeat });
-      refetch();
-      refreshDates();
       refreshMe();
     } catch (err) {
       reportError(err);
@@ -299,7 +281,11 @@ export function Now() {
       />
       <CompleteDialog
         item={completeTarget}
-        onSubmit={handleComplete}
+        onDone={() => {
+          refetch();
+          refreshDates();
+          refreshMe();
+        }}
         onClose={() => setCompleteTarget(null)}
         onError={reportError}
       />

@@ -66,10 +66,10 @@ function useDocumentTitle(route: Route) {
   }, [route]);
 }
 
-function listScreen(name: ListRoute) {
+function listScreen(name: ListRoute, closeDetail: () => void) {
   if (name === "now") return <Now />;
   if (name === "done") return <Done />;
-  return <Backlog />;
+  return <Backlog onSelectedComplete={closeDetail} />;
 }
 
 function Screens() {
@@ -111,7 +111,7 @@ function Screens() {
       // The item's own pane is not a way out of itself, and anything that is
       // a control keeps its own meaning wherever it sits.
       if (target.closest(".two-pane-detail")) return;
-      if (target.closest("a, button, input, select, textarea, label")) return;
+      if (target.closest("a, button, input, select, textarea, label, dialog")) return;
       closeDetail();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -133,7 +133,7 @@ function Screens() {
     return (
       <div className="two-pane-shell" ref={shell}>
         <div className="two-pane">
-          <div className="two-pane-list">{listScreen(listRoute)}</div>
+          <div className="two-pane-list">{listScreen(listRoute, closeDetail)}</div>
           <div className="two-pane-detail">
             <ItemDetail
               id={route.id}

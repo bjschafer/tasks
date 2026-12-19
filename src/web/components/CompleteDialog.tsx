@@ -1,13 +1,13 @@
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
-import type { Item, RepeatInput, SpawnInput } from "../../shared/api";
-import { draftItems } from "../api";
+import type { Item, RepeatInput } from "../../shared/api";
+import { completeItem, draftItems } from "../api";
 import { DraftList, draftRow, toSpawnInputs, type DraftRow } from "./DraftList";
 import { useDialog } from "./useDialog";
 
 interface Props {
   item: Item | null;
-  onSubmit: (found: string | undefined, spawns: SpawnInput[], repeat?: RepeatInput) => void;
+  onDone: () => void;
   onClose: () => void;
   onError: (err: unknown) => void;
 }
@@ -33,7 +33,7 @@ type RepeatPreset = (typeof REPEAT_PRESETS)[number]["value"];
  * Complete-and-repeat (spec §10, §7.2): an optional "do this again" copy,
  * offered alongside follow-ups regardless of whether the item is a look.
  */
-export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
+export function CompleteDialog({ item, onDone, onClose, onError }: Props) {
   const ref = useDialog(item !== null, onClose);
   const [found, setFound] = useState("");
   const [wantSpawn, setWantSpawn] = useState(false);
@@ -87,19 +87,30 @@ export function CompleteDialog({ item, onSubmit, onClose, onError }: Props) {
     repeatPreset !== "custom" ||
     (Number.isInteger(customDaysNum) && customDaysNum >= 1 && customDaysNum <= 365);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     let repeat: RepeatInput | undefined;
     if (wantRepeat) {
       const days = repeatPreset === "custom" ? customDaysNum : Number(repeatPreset);
       if (Number.isInteger(days) && days >= 1 && days <= 365) repeat = { after_days: days };
     }
-    onSubmit(item.is_look ? found : undefined, toSpawnInputs(rows), repeat);
+    const spawns = toSpawnInputs(rows);
+    onClose();
+    try {
+      await completeItem(item.id, {
+        found: item.is_look ? found : undefined,
+        spawn: spawns.length ? spawns : undefined,
+        repeat,
+      });
+      onDone();
+    } catch (err) {
+      onError(err);
+    }
   };
 
   return (
     <dialog ref={ref} className="picker-dialog" onClose={onClose}>
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={(e) => void handleSubmit(e)}>
         <h2>Complete this item</h2>
         <p className="dialog-item-title">{item.title}</p>
         {item.is_look && (

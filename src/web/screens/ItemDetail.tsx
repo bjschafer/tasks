@@ -1,18 +1,10 @@
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
-import type {
-  DemoteReason,
-  ItemDetailResponse,
-  ItemState,
-  RepeatInput,
-  Size,
-  SpawnInput,
-} from "../../shared/api";
+import type { DemoteReason, ItemDetailResponse, ItemState, Size } from "../../shared/api";
 import { SIZES } from "../../shared/api";
 import { useApp } from "../App";
 import {
   cancelResurface,
-  completeItem,
   demoteItem,
   dropItem,
   getItem,
@@ -165,20 +157,6 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
 
   const promote = usePromoteFlow(reportError, afterTransition);
 
-  const handleComplete = async (
-    found: string | undefined,
-    spawns: SpawnInput[],
-    repeat?: RepeatInput,
-  ) => {
-    setCompleting(false);
-    try {
-      await completeItem(id, { found, spawn: spawns.length ? spawns : undefined, repeat });
-      afterTransition();
-    } catch (err) {
-      reportError(err);
-    }
-  };
-
   const handleDemote = async (reason: DemoteReason) => {
     setDemoting(false);
     try {
@@ -288,24 +266,26 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
       {(detail.state === "backlog" || detail.state === "now") && (
         <div className="detail-actions">
           {detail.state === "backlog" && (
-            <>
-              <button type="button" onClick={() => promote.start(detail)}>
-                Add to Now
-              </button>
-              <button type="button" className="secondary" onClick={() => setResurfacing(true)}>
-                {detail.resurface ? "Reschedule" : "Bring back…"}
-              </button>
-            </>
+            <button type="button" onClick={() => promote.start(detail)}>
+              Add to Now
+            </button>
           )}
-          {detail.state === "now" && (
-            <>
-              <button type="button" onClick={() => setCompleting(true)}>
-                Complete
-              </button>
-              <button type="button" className="secondary" onClick={() => setDemoting(true)}>
-                Put aside
-              </button>
-            </>
+          <button
+            type="button"
+            className={detail.state === "backlog" ? "secondary" : undefined}
+            disabled={saving || dirty}
+            onClick={() => setCompleting(true)}
+          >
+            Complete
+          </button>
+          {detail.state === "backlog" ? (
+            <button type="button" className="secondary" onClick={() => setResurfacing(true)}>
+              {detail.resurface ? "Reschedule" : "Bring back…"}
+            </button>
+          ) : (
+            <button type="button" className="secondary" onClick={() => setDemoting(true)}>
+              Put aside
+            </button>
           )}
           <button type="button" className="secondary" onClick={() => setSplitting(true)}>
             Split
@@ -421,7 +401,7 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
       />
       <CompleteDialog
         item={completing ? detail : null}
-        onSubmit={handleComplete}
+        onDone={detail.state === "backlog" && onSaved ? onSaved : afterTransition}
         onClose={() => setCompleting(false)}
         onError={reportError}
       />

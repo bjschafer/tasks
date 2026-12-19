@@ -20,6 +20,11 @@ export function Help() {
           <strong>Now</strong> holds what you’ve chosen to work on, up to five things by default. It
           can also be empty.
         </p>
+        <p>
+          Already did it? In <Link to="/backlog">Backlog</Link>, tap <strong>…</strong> next to a
+          task or idea and choose <strong>Complete</strong>, or open the item and choose{" "}
+          <strong>Complete</strong> there. No need to pick a size or add it to Now.
+        </p>
       </section>
 
       <section>
