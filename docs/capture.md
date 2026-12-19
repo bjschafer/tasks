@@ -12,7 +12,7 @@ bao login -method=oidc
 bao kv get -mount=kv cloudflare/access-service-tokens/tasks-capture
 ```
 
-Service-token requests may only call `POST /items` and must name the actor. The Worker rejects any other route with 403.
+Service-token requests act as the owner and may only call `POST /items`. The Worker rejects any other route with 403.
 
 ## iOS Shortcut (Braxton)
 
@@ -26,7 +26,9 @@ open ~/Downloads/"Add Task.shortcut"    # click Add Shortcut
 
 The generated file contains the client secret: keep it out of the repo, and regenerate it if the token is rotated.
 
-What the Shortcut does: takes shared text (or asks for text when run from Siri or the Home Screen), uses the first line as the title and any further lines as the note, and posts it with `source: shortcut`. The `Idempotency-Key` is a hash of the text plus the current minute, so a retried run dedupes. It shows an "Added" notification on success. Sharing a big blob is fine on purpose: split it into items later from Review or the item page.
+What the Shortcut does: takes shared text (or asks for text when run from Siri, the Home Screen, or a keyboard shortcut), uses the first line as the title and any further lines as the note, and posts it with `source: shortcut`. The `Idempotency-Key` is a hash of the text plus the current minute, so a retried run dedupes. It shows an "Added" notification only when the response is a created item. Anything else (an API error, or Access's login page when the token is rejected) shows a "Not added" alert with the response and puts the text on the clipboard. Sharing a big blob is fine on purpose: split it into items later from Review or the item page.
+
+For one-step capture, bind it in the Shortcuts app: on the Mac, the shortcut's details, "Add Keyboard Shortcut"; on the iPhone, Settings, Action Button, Shortcut (or Accessibility, Touch, Back Tap). Both open the text prompt directly.
 
 If an action shows as broken after import, the equivalent hand-built Shortcut is a "Get Contents of URL" action:
 
@@ -36,7 +38,6 @@ If an action shows as broken after import, the equivalent hand-built Shortcut is
 | Method                           | `POST`                                                                                                       |
 | Header `CF-Access-Client-Id`     | client id from above                                                                                         |
 | Header `CF-Access-Client-Secret` | client secret from above                                                                                     |
-| Header `X-Actor`                 | `braxton@cmdcentral.xyz`                                                                                     |
 | Header `Idempotency-Key`         | a hash of the input text plus the current time                                                               |
 | Header `Content-Type`            | `application/json`                                                                                           |
 | Request body (JSON)              | `title` = Shortcut input (or "Ask each time"), optional `note`, optional `due_at` (`YYYY-MM-DD` for all-day) |
