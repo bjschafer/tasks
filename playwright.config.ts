@@ -2,6 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 const port = process.env.E2E_PORT ?? "5173";
 
+// These clear and fill the one dev user's Now, so they take turns.
+const SHARES_NOW = /(flows|now)\.spec\.ts/;
+
 /**
  * Browser-driving setup for local work: Playwright boots `bun run dev` itself
  * (reusing a server that is already up) and points at the Worker + PWA on
@@ -22,15 +25,14 @@ export default defineConfig({
   // Phone first, since that is where the PWA actually gets used; the desktop
   // pass catches the wider layouts. WebKit is the engine iOS will run it in.
   projects: [
-    { name: "mobile", use: { ...devices["iPhone 14"] } },
-    // flows.spec.ts, now.spec.ts, and review.spec.ts write to the shared
-    // local D1 (and, for review.spec.ts, the shared user's prefs), so only
-    // one project runs them.
+    { name: "mobile", use: { ...devices["iPhone 14"] }, testIgnore: SHARES_NOW },
     {
-      name: "desktop",
-      use: { ...devices["Desktop Chrome"] },
-      testIgnore: /flows\.spec\.ts|now\.spec\.ts|review\.spec\.ts/,
+      name: "mobile-now",
+      use: { ...devices["iPhone 14"] },
+      testMatch: SHARES_NOW,
+      workers: 1,
     },
+    { name: "desktop", use: { ...devices["Desktop Chrome"] }, testIgnore: SHARES_NOW },
   ],
   webServer: {
     command: `bun run dev -- --port ${port}`,
