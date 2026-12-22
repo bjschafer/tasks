@@ -45,6 +45,14 @@ it("says so when there is nothing to add, unless another was asked for", async (
   expect(again.status).toBe(502);
 });
 
+it("trusts the decision that an item is simple over a step written anyway", async () => {
+  const item = await create("Play bass");
+  const step = "Pick up the bass and sound the open string.";
+  setModelRunner(async () => answer(JSON.stringify({ simple: true, step })));
+  const res = await api("POST", path, { item_id: item.id }, headers);
+  expect(await res.json()).toEqual({ step: null });
+});
+
 it("passes along the steps already seen", async () => {
   const item = await create("Organize filament");
   const avoid = ["Pick up one spool."];
