@@ -217,6 +217,90 @@ test("Pick leaves out what is put away, and offers the rest whatever its size", 
   expect(requests).toEqual([]);
 });
 
+test("a suggested first step comes along from Pick and can be swapped or hidden", async ({
+  page,
+}) => {
+  const filament = pick("Organize filament", { state: "backlog" });
+  const other = pick("Plan the shop");
+  const now = [other];
+  await page.route("**/api/v1/items?view=backlog*", (route) =>
+    route.fulfill({ json: { items: [filament] } }),
+  );
+  const asked: unknown[] = [];
+  const answers = [
+    "fails",
+    null,
+    "fails",
+    "Pick up one spool.",
+    "Gather the spools.",
+    "Count the spools.",
+  ];
+  await page.route("**/api/v1/ai/first-step", (route) => {
+    const step = answers[asked.length];
+    asked.push(route.request().postDataJSON());
+    return step === "fails"
+      ? route.fulfill({ status: 502, json: { error: "ai_failed", message: "nope" } })
+      : route.fulfill({ json: { step } });
+  });
+  await page.route("**/api/v1/items/*/promote", (route) => {
+    now.push({ ...filament, state: "now" });
+    return route.fulfill({ json: { item: now[1] } });
+  });
+  await page.route("**/api/v1/items/*/start", (route) => route.fulfill({ json: now[1] }));
+  await visit(page, now);
+  const prefs: Record<string, unknown> = {};
+  const steps: Record<string, string | null> = { [other.id]: "Sketch the room." };
+  await page.route("**/api/v1/me", (route) => {
+    if (route.request().method() === "PATCH") {
+      const { first_steps, ...rest } = route.request().postDataJSON().prefs;
+      Object.assign(prefs, rest);
+      Object.assign(steps, first_steps);
+    }
+    const json: Me = {
+      email,
+      now_cap: 3,
+      now_count: now.length,
+      prefs: { ...prefs, first_steps: steps },
+    };
+    return route.fulfill({ json });
+  });
+
+  await page.getByRole("link", { name: "Pick", exact: true }).click();
+  await page.getByRole("button", { name: /Organize filament/ }).click();
+  await page.getByRole("button", { name: "Where would I start?" }).click();
+  await expect(page.getByText("Couldn’t get a suggestion.")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Just begin.")).toBeVisible();
+  await page.getByRole("button", { name: "Suggest something anyway" }).click();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Pick up one spool.")).toBeVisible();
+  await page.getByRole("button", { name: "Try another" }).click();
+  await expect(page.getByText("Gather the spools.")).toBeVisible();
+  await expect(page.getByText("Pick up one spool.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Do this now" }).click();
+
+  const doing = page.locator(".item-card.focus");
+  await expect(doing).toContainText("Gather the spools.");
+  await page.reload();
+  await expect(doing).toContainText("Gather the spools.");
+  await doing.getByRole("button", { name: "Try another" }).click();
+  await expect(doing).toContainText("Count the spools.");
+  await doing.getByRole("button", { name: "Hide" }).click();
+  await expect(doing.getByRole("button", { name: "Where would I start?" })).toBeVisible();
+  await page.getByRole("button", { name: /Show other Now items/ }).click();
+  await expect(page.getByText("Sketch the room.")).toBeVisible();
+
+  const item_id = filament.id;
+  expect(asked).toEqual([
+    { item_id },
+    { item_id },
+    { item_id, avoid: [] },
+    { item_id, avoid: [] },
+    { item_id, avoid: ["Pick up one spool."] },
+    { item_id, avoid: ["Gather the spools."] },
+  ]);
+});
+
 test("opening the app with a pin whose item is gone changes no settings", async ({ page }) => {
   const requests = await visit(page, [pick("Still here")], pick("Finished elsewhere"));
   await expect(page.getByRole("heading", { name: "I chose to work on" })).toBeVisible();

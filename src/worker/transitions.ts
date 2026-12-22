@@ -1,5 +1,6 @@
 import {
   DEMOTE_REASONS,
+  FIRST_STEPS_PREF,
   FOCUS_ITEM_PREF,
   SIZES,
   type CompleteBody,
@@ -34,12 +35,19 @@ async function reload(env: Env, id: string): Promise<Item> {
   return mapItem(row);
 }
 
-/** Unpins `itemId` as it leaves Now. A no-op when something else is pinned. */
-function clearFocus(env: Env, user: UserRow, itemId: string): D1PreparedStatement {
-  const path = `$.${FOCUS_ITEM_PREF}`;
-  return env.DB.prepare(
-    "UPDATE users SET prefs = json_remove(prefs, ?) WHERE email = ? AND json_extract(prefs, ?) = ?",
-  ).bind(path, user.email, path, itemId);
+/** Forgets what prefs hold about `itemId` as it leaves Now: its pin, if it is
+ * the pinned one, and its suggested first step. */
+function forgetInNow(env: Env, user: UserRow, itemId: string): D1PreparedStatement[] {
+  const pin = `$.${FOCUS_ITEM_PREF}`;
+  return [
+    env.DB.prepare(
+      "UPDATE users SET prefs = json_remove(prefs, ?) WHERE email = ? AND json_extract(prefs, ?) = ?",
+    ).bind(pin, user.email, pin, itemId),
+    env.DB.prepare("UPDATE users SET prefs = json_remove(prefs, ?) WHERE email = ?").bind(
+      `$.${FIRST_STEPS_PREF}."${itemId}"`,
+      user.email,
+    ),
+  ];
 }
 
 /** Validates one spawn/split entry: title non-empty, size a known Size or absent. */
@@ -209,7 +217,7 @@ export async function promote(c: AppContext): Promise<Response> {
           at: now,
           payload: { reason: "swapped" },
         }),
-        clearFocus(env, user, swapRow.id),
+        ...forgetInNow(env, user, swapRow.id),
       );
     } else {
       await eventInsert(env, {
@@ -272,7 +280,7 @@ export async function demote(c: AppContext): Promise<Response> {
       at: now,
       payload: { reason: body.reason },
     }),
-    clearFocus(env, user, id),
+    ...forgetInNow(env, user, id),
   ]);
 
   return c.json(await reload(env, id));
@@ -338,7 +346,7 @@ export async function complete(c: AppContext): Promise<Response> {
           : {}),
       },
     }),
-    clearFocus(env, user, id),
+    ...forgetInNow(env, user, id),
   ];
 
   spawnInputs.forEach((input, i) => {
@@ -427,7 +435,7 @@ export async function drop(c: AppContext): Promise<Response> {
       at: now,
       payload: body.reason ? { reason: body.reason } : {},
     }),
-    clearFocus(env, user, id),
+    ...forgetInNow(env, user, id),
   ]);
 
   return c.json(await reload(env, id));

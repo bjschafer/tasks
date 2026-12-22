@@ -269,6 +269,12 @@ POST  /ai/draft-items       {purpose: 'look_followups' | 'split', text, context?
                                          → {items: [{title, note, size}], model}
 POST  /ai/match-situation   {situation}  1..500 characters after trimming
                                          → {ids: [...]} matching backlog IDs only
+POST  /ai/first-step        {item_id, avoid?}
+                                         suggests one small way in; writes nothing
+                                         → {step}  null when the title already
+                                         says where to start. avoid lists up to
+                                         20 steps already seen; sending it, even
+                                         empty, asks for a different one
 
 GET   /digest
       → {body}                           what the daily digest (§15) would say
@@ -289,7 +295,7 @@ GET   /stats?days=30
                                    -- plain event tallies in the window
 ```
 
-All transitions return the updated item. Completing, demoting, dropping or swapping out the pinned item removes `prefs.focus_item` in the same batch. `promote` additionally returns `{item, now: [...]}` so the client can render the Now list without a second call.
+All transitions return the updated item. Completing, demoting, dropping or swapping out an item removes its pin (`prefs.focus_item`, if it is the pinned one) and its suggested step (`prefs.first_steps[id]`) in the same batch. `promote` additionally returns `{item, now: [...]}` so the client can render the Now list without a second call.
 
 ### 7.3 Errors
 
@@ -301,7 +307,7 @@ Codes: `needs_reason`, `needs_found`, `now_full`, `invalid_transition`, `not_fou
 
 `bad_request` (400) is returned for malformed JSON or invalid input values.
 
-`ai_failed` (502) is returned by `POST /ai/draft-items` or `POST /ai/match-situation` when inference fails or the response is unusable. Neither endpoint writes anything.
+`ai_failed` (502) is returned by the `/ai/*` endpoints when inference fails or the response is unusable. None of them writes anything.
 
 ## 8. Calendar
 
@@ -360,6 +366,15 @@ printlab are not interchangeable, and says a phone is always at hand, so
 errands it can handle fit anywhere. The two place chips say the user is there
 to use the place, which keeps those errands out.
 
+**Where would I start?** is on an opened pick and on each item in Now. Only a
+tap sends that item's title and note to Workers AI. It answers with one small
+first step, never a plan, or with nothing when the title already says what to
+do. For wiring, gas and the like it only suggests looking. **Try another**
+avoids the steps already shown; **Hide** removes it. Pick forgets the step on
+leaving unless the item is added to Now, which brings it along. In Now it is
+kept in `prefs.first_steps`, by item id, until the item leaves. It never
+touches the note and records no event.
+
 Bring back: a backlog item can be given, moved to, or taken off one local
 calendar day from its row menu, its detail page, Pick, or its return on Now.
 The item stays in Backlog and searchable throughout, and out of Pick until the
@@ -379,7 +394,7 @@ Frontend must not implement any rule the API enforces; it only renders API error
 
 ## 11. Configuration
 
-Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (§14). Bindings: `DB` (D1), `AI` (Workers AI for drafting and situation matching).
+Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (§14). Bindings: `DB` (D1), `AI` (Workers AI for drafting, situation matching and first steps).
 
 ## 12. Deferred (do not build in v1)
 
@@ -412,6 +427,7 @@ Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secr
 - Now shows **I chose to work on** above its items when nothing is focused, **Nothing picked.** when Now is empty, and an accessible **Now settings** button without a capacity count; numeric capacity appears only in the swap dialog when Now is full. Capture stays in the Now header. Opening and leaving Now with empty, focused, or full lists writes no events.
 - Opening the picker, inspecting an item, shuffling and leaving write nothing. Small backlogs show only available items; a failed fetch offers retry instead of an empty state. Polls update items without reshuffling.
 - Situation matching never includes items outside Backlog or put away until later. Empty matches are distinct from failures and never padded with unrelated picks. A failed check allows retry and leaves the whole draw usable. Leaving forgets the situation.
+- Asking where to start writes no event. A step chosen in Pick shows on the item in Now after a reload, asking about another item keeps it, and it is gone once the item leaves Now. A failed request offers a retry.
 - Now and Backlog cards omit elapsed age and last activity while keeping due labels, Look timing and size. Done and item detail retain history. Patterns retains its age and duration metrics.
 - **Leave focus** clears `prefs.focus_item` without changing the item or writing an item event, while **Put aside** remains a separate demotion requiring a reason. Focused Now shows the Doing slot with other items collapsed; switching focus does not demote.
 - `POST /start` on an ordinary task or Look in Now sets `started_at` on `view=now`; on a backlog item it returns `invalid_transition`. Starting an ordinary task focuses it, while returning to it, reloading, polling, or revealing other Now items does not write another `started` event. Starting a Look also focuses it without adding a second Start control or resetting its timer except through explicit Restart.

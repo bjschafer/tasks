@@ -174,6 +174,16 @@ export interface SituationResponse {
   ids: string[];
 }
 
+export interface FirstStepBody {
+  item_id: string;
+  /** Steps already seen. Sending it, even empty, asks for a different one. */
+  avoid?: string[];
+}
+export interface FirstStepResponse {
+  /** Null when the title already says where to start. */
+  step: string | null;
+}
+
 // The model only proposes; nothing here writes to D1. Drafted items are
 // created through complete/split/POST /items after the user confirms them.
 
@@ -262,6 +272,8 @@ export interface StatsResponse extends StatsBucket {
 
 /** Item id pinned at the top of Now as the one thing being done. */
 export const FOCUS_ITEM_PREF = "focus_item";
+/** Suggested first steps for items in Now, by item id. */
+export const FIRST_STEPS_PREF = "first_steps";
 /** Local hour (0..23) to send the daily digest; absent or null means off (spec §15). */
 export const DIGEST_HOUR_PREF = "digest_hour";
 /** IANA time zone the digest hour is in, e.g. "America/Chicago". */

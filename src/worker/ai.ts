@@ -8,10 +8,16 @@ import {
 } from "../shared/api";
 import { type AppContext, parseJsonBody } from "./db";
 import { ApiError, badRequest } from "./errors";
+import type { FirstStepInput } from "./first-step";
 import type { SituationInput } from "./situation";
 
-/** Drafting uses a generative model; situation matching only needs decisions. */
+/** Drafts follow-ups and splits. */
 export const AI_MODEL = "@cf/openai/gpt-oss-120b";
+/** Compared on real items, this gave the most sensible first steps, and none
+ * for things that need none. */
+const FIRST_STEP_MODEL = "@cf/thinkingmachines/inkling-2-small";
+/** Matching a situation only needs decisions, not text. */
+const SITUATION_MODEL = "@cf/cloudflare/clef-2";
 
 const PURPOSES: readonly DraftPurpose[] = ["look_followups", "split"];
 
@@ -62,12 +68,17 @@ interface ModelInput {
   };
 }
 
+type AnyInput = ModelInput | SituationInput | FirstStepInput;
+
 /** Indirection so tests can stub the model in-isolate (see test/helpers.ts's
  * fetch mock for the same trick): tests import setModelRunner from here. */
-export type ModelRunner = (env: Env, input: ModelInput | SituationInput) => Promise<unknown>;
+export type ModelRunner = (env: Env, input: AnyInput) => Promise<unknown>;
 
-const defaultRunner: ModelRunner = (env, input) =>
-  "questions" in input ? env.AI.run("@cf/cloudflare/clef-2", input) : env.AI.run(AI_MODEL, input);
+const defaultRunner: ModelRunner = (env, input) => {
+  if ("questions" in input) return env.AI.run(SITUATION_MODEL, input);
+  if ("messages" in input) return env.AI.run(FIRST_STEP_MODEL, input);
+  return env.AI.run(AI_MODEL, input);
+};
 
 let runner: ModelRunner = defaultRunner;
 
@@ -75,7 +86,7 @@ export function setModelRunner(fn: ModelRunner | null): void {
   runner = fn ?? defaultRunner;
 }
 
-export async function runModel(env: Env, input: ModelInput | SituationInput): Promise<unknown> {
+export async function runModel(env: Env, input: AnyInput): Promise<unknown> {
   try {
     return await runner(env, input);
   } catch {
@@ -113,7 +124,7 @@ function extractText(raw: unknown): string | null {
 }
 
 // The model likes typographic dashes; house style is ASCII only.
-function plainDashes(s: string): string {
+export function plainDashes(s: string): string {
   return s.replace(/[\u2010\u2011\u2012]/g, "-").replace(/\s*[\u2013\u2014]\s*/g, ", ");
 }
 

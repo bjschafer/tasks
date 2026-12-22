@@ -282,13 +282,14 @@ describe("complete", () => {
   });
 });
 
-describe("the focus pin", () => {
-  const pinned = async () => {
+describe("what prefs hold about an item in Now", () => {
+  const held = async () => {
     const res = await api("GET", "/me", undefined, await as(OWNER));
-    return ((await res.json()) as Me).prefs.focus_item;
+    const { focus_item, first_steps } = ((await res.json()) as Me).prefs;
+    return { focus_item, first_steps };
   };
-  const pin = async (id: string) =>
-    api("PATCH", "/me", { prefs: { focus_item: id } }, await as(OWNER));
+  const hold = async (focus_item: string, first_steps: Record<string, string>) =>
+    api("PATCH", "/me", { prefs: { focus_item, first_steps } }, await as(OWNER));
   const inNow = async () => {
     const item = await createItem();
     await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
@@ -299,23 +300,23 @@ describe("the focus pin", () => {
     ["complete", {}],
     ["demote", { reason: "not_today" }],
     ["drop", {}],
-  ])("clears when its item leaves Now by %s, and only then", async (action, body) => {
+  ])("clears when that item leaves Now by %s, and only then", async (action, body) => {
     const other = await inNow();
     const item = await inNow();
-    await pin(item.id);
+    await hold(item.id, { [item.id]: "Open it", [other.id]: "Look at it" });
     await api("POST", `/items/${other.id}/${action}`, body, await as(OWNER));
-    expect(await pinned()).toBe(item.id);
+    expect(await held()).toEqual({ focus_item: item.id, first_steps: { [item.id]: "Open it" } });
     await api("POST", `/items/${item.id}/${action}`, body, await as(OWNER));
-    expect(await pinned()).toBeUndefined();
+    expect(await held()).toEqual({ first_steps: {} });
   });
 
-  it("clears when its item is swapped out", async () => {
+  it("clears when that item is swapped out", async () => {
     await api("PATCH", "/me", { now_cap: 1 }, await as(OWNER));
     const item = await inNow();
-    await pin(item.id);
+    await hold(item.id, { [item.id]: "Open it" });
     const next = await createItem();
     await api("POST", `/items/${next.id}/promote`, { swap_out: item.id }, await as(OWNER));
-    expect(await pinned()).toBeUndefined();
+    expect(await held()).toEqual({ first_steps: {} });
   });
 });
 

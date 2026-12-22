@@ -44,7 +44,7 @@ e2e/                playwright specs (*.spec.ts) driving the real UI on :5173
 - **No new columns on `items`** (spec §12). New per-item data goes in event `payload` or user `prefs` first.
 - Auth fails closed: any identity other than `OWNER_EMAIL` gets 403, and `DEV_ACTOR` is honoured only from `.dev.vars`, never from `wrangler.jsonc`.
 - **Items come back only on a day the user chose** (Bring back, or a due date). Don't add age-based prompts, review queues or counts; they were tried and removed (spec §5).
-- **Workers AI only drafts.** `POST /ai/draft-items` writes nothing; drafted items are created through the normal endpoints (complete, split, `POST /items`) after the user confirms them. Tests stub the model with `setModelRunner` (`src/worker/ai.ts`).
+- **Workers AI only suggests.** The `/ai/*` endpoints write nothing; drafted items are created through the normal endpoints (complete, split, `POST /items`) after the user confirms them. Models were chosen by running real items through them, so re-check that way before swapping one. Tests stub the model with `setModelRunner` (`src/worker/ai.ts`).
 
 ## Conventions
 

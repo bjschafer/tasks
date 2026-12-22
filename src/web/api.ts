@@ -15,6 +15,8 @@ import type {
   DraftItemsBody,
   DraftItemsResponse,
   DropBody,
+  FirstStepBody,
+  FirstStepResponse,
   Item,
   ItemDetailResponse,
   ItemsResponse,
@@ -209,6 +211,17 @@ export function matchSituation(
   signal: AbortSignal,
 ): Promise<SituationResponse> {
   return request<SituationResponse>("/ai/match-situation", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+export function suggestFirstStep(
+  body: FirstStepBody,
+  signal: AbortSignal,
+): Promise<FirstStepResponse> {
+  return request<FirstStepResponse>("/ai/first-step", {
     method: "POST",
     body: JSON.stringify(body),
     signal,

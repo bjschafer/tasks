@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Item } from "../../shared/api";
 import { getItems, matchSituation } from "../api";
+import { FirstStep } from "../components/FirstStep";
 import { useItemActions } from "../components/ItemActions";
 import { ItemMeta } from "../components/ItemCard";
 import { LapCats } from "../components/LapCats";
@@ -144,6 +145,7 @@ function Choices({ items: backlog, onChanged }: { items: Item[]; onChanged: () =
   const [expanded, setExpanded] = useState<string | null>(null);
   const choices = useMemo(() => items.filter((item) => hand.current.has(item.id)), [items, hand]);
   const hasMore = items.some((item) => !hand.seen.has(item.id));
+  const [steps, setSteps] = useState<Record<string, string | null>>({});
   const actions = useItemActions((_, change) => {
     if (change === "promoted") navigate("/", { replace: true });
     else onChanged();
@@ -200,11 +202,16 @@ function Choices({ items: backlog, onChanged }: { items: Item[]; onChanged: () =
                 <div className="pick-details">
                   {item.note && <p>{item.note}</p>}
                   {item.is_look && <p>15 minutes, then write down what you found.</p>}
+                  <FirstStep
+                    item={item}
+                    step={steps[item.id] ?? null}
+                    onStep={(step) => setSteps((current) => ({ ...current, [item.id]: step }))}
+                  />
                   <div className="pick-actions">
                     <button
                       type="button"
                       disabled={actions.pending}
-                      onClick={() => actions.doNow(item)}
+                      onClick={() => actions.doNow(item, steps[item.id] ?? undefined)}
                     >
                       Do this now
                     </button>
@@ -212,7 +219,7 @@ function Choices({ items: backlog, onChanged }: { items: Item[]; onChanged: () =
                       type="button"
                       className="secondary"
                       disabled={actions.pending}
-                      onClick={() => actions.addToNow(item)}
+                      onClick={() => actions.addToNow(item, steps[item.id] ?? undefined)}
                     >
                       Add to Now
                     </button>

@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type { Me } from "../shared/api";
+import { FIRST_STEPS_PREF } from "../shared/api";
 import { ApiRequestError, getMe, patchMe } from "./api";
 import { useMediaQuery } from "./hooks";
 import { Nav } from "./components/Nav";
@@ -34,6 +35,8 @@ interface AppContextValue {
    * item write distinguish a persisted layout choice from a failed one.
    */
   setPref: (key: string, value: unknown) => Promise<boolean>;
+  /** Keeps an item's suggested first step while it is in Now; null forgets it. */
+  setFirstStep: (itemId: string, step: string | null) => Promise<void>;
   reportError: (err: unknown) => void;
 }
 
@@ -237,9 +240,21 @@ function Shell() {
     [me, reportError],
   );
 
+  // Sends one item's step, which the API merges in, so it cannot undo another's.
+  const setFirstStep = useCallback(
+    async (itemId: string, step: string | null) => {
+      try {
+        setMe(await patchMe({ prefs: { [FIRST_STEPS_PREF]: { [itemId]: step } } }));
+      } catch (err) {
+        reportError(err);
+      }
+    },
+    [reportError],
+  );
+
   const appContextValue = useMemo<AppContextValue | null>(
-    () => (me ? { me, refreshMe, setPref, reportError } : null),
-    [me, refreshMe, setPref, reportError],
+    () => (me ? { me, refreshMe, setPref, setFirstStep, reportError } : null),
+    [me, refreshMe, setPref, setFirstStep, reportError],
   );
 
   if (unauthorized) {

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { DemoteReason, Item } from "../../shared/api";
-import { FOCUS_ITEM_PREF } from "../../shared/api";
+import { FIRST_STEPS_PREF, FOCUS_ITEM_PREF } from "../../shared/api";
 import { useApp } from "../App";
 import { cancelResurface, demoteItem, getItems, startItem } from "../api";
 import { Attention } from "../components/Attention";
 import { CaptureForm } from "../components/CaptureForm";
+import { FirstStep } from "../components/FirstStep";
 import { useItemActions } from "../components/ItemActions";
 import { ItemCard } from "../components/ItemCard";
 import { LookTimer } from "../components/LookTimer";
@@ -16,7 +17,7 @@ import { useAttention, usePolling } from "../hooks";
 import { useRouter } from "../router";
 
 export function Now() {
-  const { me, refreshMe, reportError, setPref } = useApp();
+  const { me, refreshMe, reportError, setPref, setFirstStep } = useApp();
   const { route } = useRouter();
   const { data, loading, error, refetch } = usePolling(() => getItems({ view: "now" }), []);
   const { dates, refresh: refreshDates } = useAttention();
@@ -45,6 +46,7 @@ export function Now() {
   const focused = focusId ? (items.find((i) => i.id === focusId) ?? null) : null;
   const rest = focused ? items.filter((i) => i.id !== focused.id) : items;
   const othersOpen = othersState.focusId === focusId && othersState.open;
+  const firstSteps = me.prefs[FIRST_STEPS_PREF] as Record<string, string> | undefined;
 
   const rememberStart = (item: Item) => {
     const startedAt = item.started_at;
@@ -121,20 +123,27 @@ export function Now() {
         selected={route.name === "item" && route.id === item.id}
         focused={isFocused}
         extra={
-          displayItem.is_look ? (
-            <LookTimer
-              item={displayItem}
-              onStarted={async (started) => {
-                rememberStart(started);
-                refetch();
-                setFocusPending(item.id);
-                await setPref(FOCUS_ITEM_PREF, item.id);
-                setFocusPending(null);
-              }}
-              onComplete={() => actions.complete(item)}
-              onError={reportError}
+          <>
+            {displayItem.is_look && (
+              <LookTimer
+                item={displayItem}
+                onStarted={async (started) => {
+                  rememberStart(started);
+                  refetch();
+                  setFocusPending(item.id);
+                  await setPref(FOCUS_ITEM_PREF, item.id);
+                  setFocusPending(null);
+                }}
+                onComplete={() => actions.complete(item)}
+                onError={reportError}
+              />
+            )}
+            <FirstStep
+              item={item}
+              step={firstSteps?.[item.id] ?? null}
+              onStep={(step) => setFirstStep(item.id, step)}
             />
-          ) : undefined
+          </>
         }
         actions={
           <>

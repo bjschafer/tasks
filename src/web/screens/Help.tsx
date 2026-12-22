@@ -49,6 +49,12 @@ export function Help() {
           note excerpts, sizes and Looks) to Workers AI. It checks what might fit, not what’s
           important. Shuffling those matches stays on this device. Leaving forgets the situation.
         </p>
+        <p>
+          Not sure how to begin? <strong>Where would I start?</strong> suggests one small first
+          step, using the title and any notes you’ve left yourself. It’s on an opened pick and on
+          everything in Now. A step you like comes along when you add the item to Now, and goes away
+          when the item leaves.
+        </p>
       </section>
 
       <section>
@@ -141,6 +147,10 @@ export function Help() {
           Completing a look can suggest follow-ups from what you found, and <strong>Split</strong>{" "}
           on an item’s page can break up a big blob of text. Suggestions are only proposals: edit
           them, remove the ones you don’t want, and nothing is created until you confirm.
+        </p>
+        <p>
+          <strong>Where would I start?</strong> sends that one item’s title and note to Workers AI,
+          only when you tap it. It hasn’t seen the actual thing, so trust yourself over it.
         </p>
       </section>
 

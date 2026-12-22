@@ -17,19 +17,28 @@ import { SwapDialog } from "./SwapDialog";
 
 export type ItemChange = "promoted" | "completed" | "dropped" | "scheduled";
 
+interface Promotion {
+  item: Item;
+  /** Also start it and pin it. */
+  begin: boolean;
+  /** A suggested first step to bring along. */
+  step?: string;
+}
+
 /**
  * What can be done to an open item from any screen, with the dialogs those
  * actions need. Render `dialogs` once; `onChanged` runs after the API agrees.
  */
 export function useItemActions(onChanged: (item: Item, change: ItemChange) => void) {
-  const { refreshMe, reportError, setPref } = useApp();
+  const { refreshMe, reportError, setPref, setFirstStep } = useApp();
   const [pending, setPending] = useState(false);
-  const [swap, setSwap] = useState<{ item: Item; begin: boolean; error: ApiError } | null>(null);
+  const [swap, setSwap] = useState<{ promotion: Promotion; error: ApiError } | null>(null);
   const [completing, setCompleting] = useState<Item | null>(null);
   const [dropping, setDropping] = useState<Item | null>(null);
   const [scheduling, setScheduling] = useState<Item | null>(null);
 
-  const attemptPromote = async (item: Item, begin: boolean, swapOut?: string) => {
+  const attemptPromote = async (promotion: Promotion, swapOut?: string) => {
+    const { item, begin, step } = promotion;
     setPending(true);
     setSwap(null);
     try {
@@ -37,7 +46,7 @@ export function useItemActions(onChanged: (item: Item, change: ItemChange) => vo
     } catch (err) {
       setPending(false);
       if (err instanceof ApiRequestError && err.code === "now_full") {
-        setSwap({ item, begin, error: err.body });
+        setSwap({ promotion, error: err.body });
       } else {
         reportError(err);
       }
@@ -52,6 +61,7 @@ export function useItemActions(onChanged: (item: Item, change: ItemChange) => vo
         reportError(err);
       }
     }
+    if (step) await setFirstStep(item.id, step);
     setPending(false);
     refreshMe();
     onChanged(item, "promoted");
@@ -88,7 +98,7 @@ export function useItemActions(onChanged: (item: Item, change: ItemChange) => vo
       <SwapDialog
         error={swap?.error ?? null}
         onSelect={(swapOut) => {
-          if (swap) void attemptPromote(swap.item, swap.begin, swapOut);
+          if (swap) void attemptPromote(swap.promotion, swapOut);
         }}
         onClose={() => setSwap(null)}
       />
@@ -115,9 +125,9 @@ export function useItemActions(onChanged: (item: Item, change: ItemChange) => vo
 
   return {
     pending,
-    addToNow: (item: Item) => void attemptPromote(item, false),
+    addToNow: (item: Item, step?: string) => void attemptPromote({ item, begin: false, step }),
     /** Add to Now, start it and pin it, in one go. */
-    doNow: (item: Item) => void attemptPromote(item, true),
+    doNow: (item: Item, step?: string) => void attemptPromote({ item, begin: true, step }),
     complete: setCompleting,
     drop: setDropping,
     bringBack: setScheduling,

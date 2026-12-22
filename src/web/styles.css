@@ -296,6 +296,27 @@ button:disabled {
   color: var(--text-dim);
 }
 
+.first-step {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
+}
+
+.first-step > div {
+  flex-basis: 100%;
+}
+
+.first-step > div > p {
+  margin: 8px 0 0;
+  font-size: 0.9375rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.first-step button.pick-text {
+  padding-inline: 0;
+}
+
 .item-card-actions {
   display: flex;
   flex-wrap: wrap;
