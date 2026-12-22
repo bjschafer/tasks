@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { AttentionResponse, Item, Me } from "../src/shared/api";
 
@@ -558,6 +558,49 @@ test("loading, failure and stale responses never promise an empty window", async
   await expect(page.getByText(noDue)).toHaveCount(0);
   await retry.click();
   await expect(page.getByText(noDue)).toBeVisible();
+});
+
+test("a routine refresh leaves the dates alone until there is a new answer", async ({ page }) => {
+  await page.clock.install();
+  let elapsed = 0;
+  const held: Route[] = [];
+  await page.route(attention, (route) => void held.push(route));
+  const answer = async () => {
+    const as_of = new Date(Date.now() + elapsed).toISOString();
+    await held.pop()?.fulfill({ json: dates({ as_of }) });
+  };
+  const pass = async (ms: number) => {
+    elapsed += ms;
+    await page.clock.fastForward(ms);
+    await expect.poll(() => held.length).toBe(1);
+  };
+  await visit(page, []);
+  await expect.poll(() => held.length).toBe(1);
+  await answer();
+  const panel = page.getByRole("region", { name: "Dates" });
+  const checking = panel.getByText("Checking dates…");
+  const failed = panel.getByText(/Couldn’t check dates/);
+  await expect(panel.getByText(noDue)).toBeVisible();
+
+  await pass(30_000);
+  await expect(checking).toHaveCount(0);
+  await expect(panel.getByText(noDue)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "About dates" })).toBeVisible();
+  await held.pop()?.abort();
+  await expect(failed).toBeVisible();
+
+  await pass(30_000);
+  await expect(checking).toHaveCount(0);
+  await expect(failed).toBeVisible();
+  await answer();
+  await expect(panel.getByText(noDue)).toBeVisible();
+
+  // Waking after a long sleep: the old all-clear no longer counts.
+  await pass(10 * 60_000);
+  await expect(checking).toBeVisible();
+  await expect(panel.getByText(noDue)).toHaveCount(0);
+  await answer();
+  await expect(panel.getByText(noDue)).toBeVisible();
 });
 
 test("a failed refresh or going offline withdraws a previous all-clear", async ({

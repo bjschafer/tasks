@@ -79,10 +79,13 @@ export function usePolling<T>(fetcher: () => Promise<T>, deps: DependencyList): 
   return { data, loading, error, refetch: run };
 }
 
-/** `checking` marks rows kept on screen while a refresh is still under way. */
+/** `checking` marks a result too old to trust while its refresh is under way. */
 export type Dates = (AttentionResponse & { checking?: boolean }) | "checking" | "failed";
 
-// Unlike a list, an old empty result is unsafe to display during a refresh.
+// Covers a normal poll, but not waking up after a while in the background.
+const DATES_TRUSTED_FOR = 2 * POLL_INTERVAL;
+
+// Refreshes stay silent, except that an old empty result is unsafe to display.
 export function useAttention() {
   const [dates, setDates] = useState<Dates>("checking");
   const pending = useRef<AbortController | null>(null);
@@ -95,9 +98,9 @@ export function useAttention() {
     const controller = new AbortController();
     pending.current = controller;
     setDates((previous) =>
-      typeof previous === "object" && (previous.due.length || previous.returning.length)
+      typeof previous === "object" && Date.now() - Date.parse(previous.as_of) > DATES_TRUSTED_FOR
         ? { ...previous, checking: true }
-        : "checking",
+        : previous,
     );
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
     getAttention(signal).then(
@@ -124,7 +127,12 @@ export function useAttention() {
     };
   }, [refresh]);
 
-  return { dates, refresh };
+  const retry = useCallback(() => {
+    setDates("checking");
+    refresh();
+  }, [refresh]);
+
+  return { dates, refresh, retry };
 }
 
 /**

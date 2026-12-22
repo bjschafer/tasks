@@ -20,7 +20,7 @@ export function Now() {
   const { me, refreshMe, reportError, setPref, setFirstStep } = useApp();
   const { route } = useRouter();
   const { data, loading, error, refetch } = usePolling(() => getItems({ view: "now" }), []);
-  const { dates, refresh: refreshDates } = useAttention();
+  const { dates, refresh: refreshDates, retry: retryDates } = useAttention();
   const [demoteTarget, setDemoteTarget] = useState<Item | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -224,7 +224,7 @@ export function Now() {
         key={focused?.id}
         dates={dates}
         compact={focused !== null}
-        onRetry={refreshDates}
+        onRetry={retryDates}
         returnActions={(item) => (
           <MoreMenu
             label={item.title}
