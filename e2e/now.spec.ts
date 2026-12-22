@@ -1,7 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { Item, ItemDetailResponse, ItemsResponse, Me } from "../src/shared/api";
-import { NOW_STALE_DAYS_PREF } from "../src/shared/api";
 
 /**
  * Now-screen flows that live in the frontend's orchestration, not any one
@@ -104,12 +103,12 @@ test("working on ordinary tasks focuses one and collapses the rest", async ({ pa
 
   await doing.getByRole("button", { name: "Leave focus" }).click();
   await expect(page.getByRole("heading", { name: "Doing" })).toHaveCount(0);
-  await expect.poll(async () => (await api<Me>(request, "/me")).prefs.focus_item).toBeNull();
+  await expect.poll(async () => (await api<Me>(request, "/me")).prefs.focus_item).toBeUndefined();
   await expect(page.getByRole("button", { name: "Capture", exact: true })).toBeVisible();
 
   await api(request, "/me", {
     method: "PATCH",
-    data: { now_cap: before.now_cap, prefs: before.prefs },
+    data: { now_cap: before.now_cap },
   });
 });
 
@@ -118,7 +117,6 @@ test("starting a look in Now shows a live countdown and sets started_at", async 
   request,
 }) => {
   await clearNow(request);
-  const before = await api<Me>(request, "/me");
   const title = `Look start ${Date.now()}`;
   const item = await api<Item>(request, "/items", {
     method: "POST",
@@ -144,8 +142,6 @@ test("starting a look in Now shows a live countdown and sets started_at", async 
   await page.reload();
   await expect(doing.locator(".look-timer-countdown")).toHaveText(/^\d+:\d{2} left$/);
   expect(await startedEventCount(request, item.id)).toBe(1);
-
-  await api(request, "/me", { method: "PATCH", data: { prefs: before.prefs } });
 });
 
 test("failed start and focus writes are surfaced without pretending they persisted", async ({
@@ -202,18 +198,17 @@ test("failed start and focus writes are surfaced without pretending they persist
   await expect(page.getByText("focus unavailable", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Doing" })).toHaveCount(0);
   expect(await startedEventCount(request, focusFails.id)).toBe(1);
-  expect((await api<Me>(request, "/me")).prefs.focus_item).toBeNull();
+  expect((await api<Me>(request, "/me")).prefs.focus_item).toBeUndefined();
 
   await page.unroute("**/api/v1/me");
   await api(request, "/me", {
     method: "PATCH",
-    data: { now_cap: before.now_cap, prefs: before.prefs },
+    data: { now_cap: before.now_cap },
   });
 });
 
 test("capturing from Now leaves the focused item in place", async ({ page, request }) => {
   await clearNow(request);
-  const before = await api<Me>(request, "/me");
   const focusTitle = `Focused while capturing ${Date.now()}`;
   const capturedTitle = `Captured from Now ${Date.now()}`;
   const focused = await api<Item>(request, "/items", {
@@ -223,7 +218,7 @@ test("capturing from Now leaves the focused item in place", async ({ page, reque
   await api(request, `/items/${focused.id}/promote`, { method: "POST" });
   await api(request, "/me", {
     method: "PATCH",
-    data: { prefs: { ...before.prefs, focus_item: focused.id } },
+    data: { prefs: { focus_item: focused.id } },
   });
 
   await page.goto("/");
@@ -238,33 +233,64 @@ test("capturing from Now leaves the focused item in place", async ({ page, reque
 
   const after = await api<Me>(request, "/me");
   expect(after.prefs.focus_item).toBe(focused.id);
-
-  await api(request, "/me", {
-    method: "PATCH",
-    data: { prefs: before.prefs },
-  });
 });
 
-test("the Now settings dialog changes now_stale_days", async ({ page, request }) => {
+test("the Now settings dialog changes how many items fit and nothing else", async ({
+  page,
+  request,
+}) => {
   const before = await api<Me>(request, "/me");
 
   await page.goto("/");
   await page.getByRole("button", { name: "Now settings" }).click();
   const dialog = page.locator("dialog[open]");
-  await expect(dialog).toBeVisible();
-
-  await dialog.getByLabel("Days before a Now item is ready for a check-in").fill("2");
+  await dialog.getByLabel("Items that fit in Now").fill("7");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 
   const after = await api<Me>(request, "/me");
-  expect(after.prefs[NOW_STALE_DAYS_PREF]).toBe(2);
+  expect(after.now_cap).toBe(7);
+  expect(after.prefs).toEqual(before.prefs);
+  await api(request, "/me", { method: "PATCH", data: { now_cap: before.now_cap } });
+});
 
-  // Restore, so other specs relying on the previous prefs are unaffected.
-  await api(request, "/me", {
-    method: "PATCH",
-    data: { now_cap: before.now_cap, prefs: before.prefs },
+test("an item that comes back can be put off or left alone from Now", async ({ page, request }) => {
+  const today = await page.evaluate(() => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return {
+      date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    };
   });
-  const restored = await api<Me>(request, "/me");
-  expect(restored.prefs[NOW_STALE_DAYS_PREF]).toBe(before.prefs[NOW_STALE_DAYS_PREF]);
+  // A pinned item would fold the dates away.
+  await clearNow(request);
+  const title = `Back today ${Date.now()}`;
+  const item = await api<Item>(request, "/items", { method: "POST", data: { title } });
+  await api(request, `/items/${item.id}/resurface`, { method: "POST", data: today });
+
+  await page.goto("/");
+  const dates = page.getByRole("region", { name: "Dates" });
+  const showAll = dates.getByRole("button", { name: "Show all" });
+  const row = dates.getByRole("listitem").filter({ hasText: title });
+  await expect(dates.getByText("You asked to see this again.")).toBeVisible();
+  if (await showAll.isVisible()) await showAll.click();
+  await row.getByRole("button", { name: `More actions for ${title}` }).click();
+  await row.getByRole("button", { name: "Another day…" }).click();
+
+  // The day that just arrived is no use as the next one.
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.getByLabel("Date").inputValue()).not.toBe(today.date);
+  await dialog.getByRole("button", { name: "Reschedule" }).click();
+  await expect(row).toHaveCount(0);
+
+  await api(request, `/items/${item.id}/resurface`, { method: "POST", data: today });
+  await page.reload();
+  await expect(dates.getByText("You asked to see this again.")).toBeVisible();
+  if (await showAll.isVisible()) await showAll.click();
+  await row.getByRole("button", { name: `More actions for ${title}` }).click();
+  await row.getByRole("button", { name: "Leave in Backlog" }).click();
+  await expect(row).toHaveCount(0);
+  const detail = await api<ItemDetailResponse>(request, `/items/${item.id}`);
+  expect(detail).toMatchObject({ state: "backlog", resurface: null });
 });

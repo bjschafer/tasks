@@ -15,7 +15,6 @@ import type {
   DraftItemsBody,
   DraftItemsResponse,
   DropBody,
-  EventsResponse,
   Item,
   ItemDetailResponse,
   ItemsResponse,
@@ -28,8 +27,6 @@ import type {
   PushKeyResponse,
   PushSubscribeBody,
   PushUnsubscribeBody,
-  ReviewNextResponse,
-  ReviewMode,
   ScheduleResurfaceBody,
   SituationBody,
   SituationResponse,
@@ -37,6 +34,7 @@ import type {
   SplitResponse,
   StatsResponse,
 } from "../shared/api";
+import { localTimeZone } from "./format";
 
 const BASE = "/api/v1";
 
@@ -87,12 +85,24 @@ export function patchMe(body: PatchMeBody): Promise<Me> {
   return request<Me>("/me", { method: "PATCH", body: JSON.stringify(body) });
 }
 
-export function createItem(body: CreateItemBody): Promise<Item> {
-  return request<Item>("/items", {
+/**
+ * A save whose response never arrived may still have landed. Repeating the
+ * same save reuses its key, so the API answers with the item it already made.
+ */
+let unconfirmedCreate: { body: string; key: string } | null = null;
+
+export async function createItem(input: CreateItemBody): Promise<Item> {
+  const body = JSON.stringify(input);
+  const attempt =
+    unconfirmedCreate?.body === body ? unconfirmedCreate : { body, key: crypto.randomUUID() };
+  unconfirmedCreate = attempt;
+  const item = await request<Item>("/items", {
     method: "POST",
-    headers: { "Idempotency-Key": crypto.randomUUID() },
-    body: JSON.stringify(body),
+    headers: { "Idempotency-Key": attempt.key },
+    body,
   });
+  if (unconfirmedCreate === attempt) unconfirmedCreate = null;
+  return item;
 }
 
 export interface ListItemsParams {
@@ -104,6 +114,13 @@ export function getItems(params: ListItemsParams): Promise<ItemsResponse> {
   const qs = new URLSearchParams({ view: params.view });
   if (params.since) qs.set("since", params.since);
   return request<ItemsResponse>(`/items?${qs.toString()}`);
+}
+
+/** Titles, notes and findings across every state, with no age limit. */
+export function searchItems(query: string, signal: AbortSignal): Promise<ItemsResponse> {
+  return request<ItemsResponse>(`/items?${new URLSearchParams({ q: query }).toString()}`, {
+    signal,
+  });
 }
 
 export function getItem(id: string): Promise<ItemDetailResponse> {
@@ -137,11 +154,6 @@ export function demoteItem(id: string, body: DemoteBody): Promise<Item> {
     method: "POST",
     body: JSON.stringify(body),
   });
-}
-
-/** Review's "keep" / "still on it": writes a `reviewed` event, changes no state. */
-export function keepItem(id: string): Promise<Item> {
-  return request<Item>(`/items/${encodeURIComponent(id)}/keep`, { method: "POST" });
 }
 
 export function scheduleResurface(id: string, body: ScheduleResurfaceBody): Promise<Item> {
@@ -204,23 +216,11 @@ export function matchSituation(
 }
 
 export function getAttention(signal: AbortSignal): Promise<AttentionResponse> {
-  return request<AttentionResponse>("/attention", { cache: "no-store", signal });
-}
-
-export function reviewNext(mode: ReviewMode = "aging"): Promise<ReviewNextResponse> {
-  return request<ReviewNextResponse>(`/review/next?mode=${mode}`);
-}
-
-export function getEvents(params: {
-  item?: string;
-  since?: string;
-  limit?: number;
-}): Promise<EventsResponse> {
-  const qs = new URLSearchParams();
-  if (params.item) qs.set("item", params.item);
-  if (params.since) qs.set("since", params.since);
-  if (params.limit) qs.set("limit", String(params.limit));
-  return request<EventsResponse>(`/events?${qs.toString()}`);
+  const query = new URLSearchParams({ time_zone: localTimeZone() });
+  return request<AttentionResponse>(`/attention?${query.toString()}`, {
+    cache: "no-store",
+    signal,
+  });
 }
 
 export function getStats(days = 30): Promise<StatsResponse> {

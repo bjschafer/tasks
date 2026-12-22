@@ -46,9 +46,7 @@ export function SplitDialog({ item, onDone, onClose, onError }: Props) {
         purpose: "split",
         text: `${item.title}\n\n${item.note}`,
       });
-      const suggested = res.items.map((d) =>
-        draftRow({ title: d.title, note: d.note, size: d.size ?? "15m" }),
-      );
+      const suggested = res.items.map((d) => draftRow(d));
       // Keep suggestions at the top, where they are visible without scrolling
       // past any manual rows the user already added.
       setRows((prev) => [...suggested, ...prev]);
@@ -86,7 +84,7 @@ export function SplitDialog({ item, onDone, onClose, onError }: Props) {
       <form onSubmit={(e) => void handleSubmit(e)}>
         <h2>Split this item</h2>
         <p className="dialog-item-title">{item.title}</p>
-        {item.note && <p className="review-note">{item.note}</p>}
+        {item.note && <p className="dialog-item-note">{item.note}</p>}
         <p className="picker-hint">
           The original item will stay as-is. Add the work you want to split off.
         </p>

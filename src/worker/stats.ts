@@ -87,13 +87,11 @@ async function computeStats(env: Env, windowStart: string): Promise<StatsBucket>
   const median_minutes_in_now = round(median(minutesValues), 1);
 
   const droppedCount = await countEvents("dropped");
-  const reviewedCount = await countEvents("reviewed");
   const counts: StatsCounts = {
     completed: completedRows.length,
     dropped: droppedCount,
     promoted: promotedCount,
     demoted: demoteRows.length,
-    reviewed: reviewedCount,
     looks_completed: lookDenom,
   };
 

@@ -1,6 +1,7 @@
 import type { FormEvent } from "react";
 import { useState } from "react";
 import type { Item } from "../../shared/api";
+import { localTimeZone } from "../format";
 import { useDialog } from "./useDialog";
 
 interface Props {
@@ -43,7 +44,11 @@ export function ResurfaceDialog({ item, onSubmit, onCancelSchedule, onClose }: P
 
   if (!item) return <dialog ref={ref} onClose={onClose} />;
 
-  const date = selection.itemId === item.id ? selection.date : (item.resurface?.date ?? tomorrow());
+  const today = localDate(new Date());
+  // A schedule that has already arrived is no starting point for the next one.
+  const scheduled = item.resurface?.date;
+  const initial = scheduled && scheduled > today ? scheduled : tomorrow();
+  const date = selection.itemId === item.id ? selection.date : initial;
   const dueDate = item.due_at ? dueDateForComparison(item.due_at) : null;
   const deadlineSooner = dueDate !== null && date !== "" && dueDate < date;
 
@@ -51,8 +56,7 @@ export function ResurfaceDialog({ item, onSubmit, onCancelSchedule, onClose }: P
     event.preventDefault();
     if (!date || busy) return;
     setBusy(true);
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    await onSubmit(date, timeZone);
+    await onSubmit(date, localTimeZone());
     setBusy(false);
   };
 
@@ -73,13 +77,14 @@ export function ResurfaceDialog({ item, onSubmit, onCancelSchedule, onClose }: P
           <input
             type="date"
             required
-            min={localDate(new Date())}
+            min={today}
             value={date}
             onChange={(event) => setSelection({ itemId: item.id, date: event.target.value })}
           />
         </label>
         <p className="picker-hint">
-          It will return to Check-ins on this date. Its due date will not change.
+          It shows up on Now that day, and Pick leaves it out until then. Its due date will not
+          change.
         </p>
         {deadlineSooner && dueDate && (
           <p className="resurface-warning">

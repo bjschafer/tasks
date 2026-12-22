@@ -4,7 +4,6 @@ import { SIZES } from "../shared/api";
 export interface CaptureDraft {
   text: string;
   note: string;
-  idea: boolean;
   size: Size | "";
   dueDate: string;
   source: "web" | "share";
@@ -16,7 +15,6 @@ export function emptyCaptureDraft(): CaptureDraft {
   return {
     text: "",
     note: "",
-    idea: false,
     size: "",
     dueDate: "",
     source: "web",
@@ -30,7 +28,6 @@ export function captureDraftKey(email: string): string {
 export function hasCaptureDraft(draft: CaptureDraft): boolean {
   return (
     draft.text.trim().length > 0 ||
-    draft.idea ||
     draft.note.trim().length > 0 ||
     draft.size !== "" ||
     draft.dueDate !== ""
@@ -46,7 +43,6 @@ export function loadCaptureDraft(email: string): CaptureDraft {
     return {
       text: typeof value.text === "string" ? value.text : "",
       note: typeof value.note === "string" ? value.note : "",
-      idea: value.idea === true,
       size: SIZES.includes(value.size as Size) ? (value.size as Size) : "",
       dueDate: typeof value.dueDate === "string" ? value.dueDate : "",
       source: value.source === "share" ? "share" : "web",

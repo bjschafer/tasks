@@ -12,7 +12,6 @@ const EMPTY_COUNTS: StatsCounts = {
   dropped: 0,
   promoted: 0,
   demoted: 0,
-  reviewed: 0,
   looks_completed: 0,
 };
 
@@ -40,12 +39,7 @@ function normaliseBucket(bucket: StatsBucket | undefined): StatsBucket {
 
 function countTotal(counts: StatsCounts): number {
   return (
-    counts.completed +
-    counts.dropped +
-    counts.promoted +
-    counts.demoted +
-    counts.reviewed +
-    counts.looks_completed
+    counts.completed + counts.dropped + counts.promoted + counts.demoted + counts.looks_completed
   );
 }
 
@@ -112,10 +106,6 @@ export function Patterns() {
             <li className="stat-tile">
               <span className="stat-value">{bucket.counts.demoted}</span>
               <span className="stat-label">sent back</span>
-            </li>
-            <li className="stat-tile">
-              <span className="stat-value">{bucket.counts.reviewed}</span>
-              <span className="stat-label">reviewed</span>
             </li>
             <li className="stat-tile">
               <span className="stat-value">{bucket.counts.looks_completed}</span>

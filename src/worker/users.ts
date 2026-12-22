@@ -1,14 +1,8 @@
-import {
-  DIGEST_HOUR_PREF,
-  DIGEST_TZ_PREF,
-  NOW_STALE_DAYS_PREF,
-  type Me,
-  type PatchMeBody,
-} from "../shared/api";
+import { DIGEST_HOUR_PREF, DIGEST_TZ_PREF, type Me, type PatchMeBody } from "../shared/api";
 import { type AppContext, type UserRow, getUserRow, parseJsonBody } from "./db";
 import { badRequest } from "./errors";
 
-function isValidTimeZone(tz: string): boolean {
+export function isValidTimeZone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
     return true;
@@ -57,12 +51,6 @@ export async function patchMe(c: AppContext): Promise<Response> {
     }
     const prefs = body.prefs as Record<string, unknown>;
 
-    if (NOW_STALE_DAYS_PREF in prefs) {
-      const v = prefs[NOW_STALE_DAYS_PREF];
-      if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 30) {
-        throw badRequest("prefs.now_stale_days must be an integer between 1 and 30");
-      }
-    }
     if (DIGEST_HOUR_PREF in prefs) {
       const v = prefs[DIGEST_HOUR_PREF];
       if (v !== null && (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 23)) {
@@ -76,8 +64,10 @@ export async function patchMe(c: AppContext): Promise<Response> {
       }
     }
 
-    sets.push("prefs = ?");
-    params.push(JSON.stringify(body.prefs));
+    // Merged key by key (null removes one), so a client holding an old copy
+    // of the prefs cannot undo a change made on another device.
+    sets.push("prefs = json_patch(prefs, ?)");
+    params.push(JSON.stringify(prefs));
   }
 
   if (sets.length > 0) {

@@ -25,7 +25,7 @@ export function SwapDialog({ error, onSelect, onClose }: Props) {
             onClick={() => onSelect(item.id)}
           >
             <span>{item.title}</span>
-            <span className="picker-hint">{sizeLabel(item.size)}</span>
+            {item.size && <span className="picker-hint">{sizeLabel(item.size)}</span>}
           </button>
         ))}
       </div>

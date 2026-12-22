@@ -23,7 +23,6 @@ import { Now } from "./screens/Now";
 import { Pick } from "./screens/Pick";
 import { Patterns } from "./screens/Patterns";
 import { QuickAdd } from "./screens/QuickAdd";
-import { Review } from "./screens/Review";
 
 interface AppContextValue {
   me: Me;
@@ -50,7 +49,6 @@ const TITLES: Record<Route["name"], string> = {
   now: "Now",
   backlog: "Backlog",
   pick: "Pick",
-  review: "Review",
   done: "Done",
   patterns: "Patterns",
   item: "Item",
@@ -154,8 +152,6 @@ function Screens() {
       return <Backlog />;
     case "pick":
       return <Pick />;
-    case "review":
-      return <Review key={route.mode} mode={route.mode} />;
     case "done":
       return <Done />;
     case "patterns":
@@ -175,7 +171,7 @@ function Shell() {
   const [unauthorized, setUnauthorized] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
-  const loadMe = useCallback(() => {
+  const loadMe = useCallback((background = false) => {
     getMe()
       .then((m) => {
         setMe(m);
@@ -185,15 +181,23 @@ function Shell() {
       .catch((err: unknown) => {
         if (err instanceof ApiRequestError && (err.status === 401 || err.status === 403)) {
           setUnauthorized(true);
-        } else {
+        } else if (!background) {
           setLoadError(true);
         }
       });
   }, []);
+  const refreshMe = useCallback(() => loadMe(true), [loadMe]);
 
+  // An installed app can sit open for days, so settings and the focus pin
+  // changed on another device are picked up whenever it comes back into view.
   useEffect(() => {
     loadMe();
-  }, [loadMe]);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshMe();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [loadMe, refreshMe]);
 
   const reportError = useCallback(
     (err: unknown) => {
@@ -213,18 +217,19 @@ function Shell() {
   const setPref = useCallback(
     async (key: string, value: unknown) => {
       if (!me) return false;
-      const previous = me;
-      const prefs = { ...me.prefs, [key]: value };
-      setMe({ ...me, prefs });
+      const previous = me.prefs[key];
+      const withPref = (current: Me, next: unknown): Me => ({
+        ...current,
+        prefs: { ...current.prefs, [key]: next },
+      });
+      setMe((current) => current && withPref(current, value));
       try {
-        const saved = await patchMe({ prefs });
-        setMe(saved);
+        setMe(await patchMe({ prefs: { [key]: value } }));
         return true;
       } catch (err) {
-        setMe((current) => {
-          if (!current || current.email !== previous.email) return current;
-          return Object.is(current.prefs[key], value) ? previous : current;
-        });
+        setMe((current) =>
+          current && Object.is(current.prefs[key], value) ? withPref(current, previous) : current,
+        );
         reportError(err);
         return false;
       }
@@ -233,8 +238,8 @@ function Shell() {
   );
 
   const appContextValue = useMemo<AppContextValue | null>(
-    () => (me ? { me, refreshMe: loadMe, setPref, reportError } : null),
-    [me, loadMe, setPref, reportError],
+    () => (me ? { me, refreshMe, setPref, reportError } : null),
+    [me, refreshMe, setPref, reportError],
   );
 
   if (unauthorized) {
@@ -252,7 +257,7 @@ function Shell() {
     return (
       <div className="full-screen-message">
         <p>Could not reach the server.</p>
-        <button type="button" onClick={loadMe}>
+        <button type="button" onClick={() => loadMe()}>
           Retry
         </button>
       </div>

@@ -164,55 +164,76 @@ describe("GET /items", () => {
   });
 });
 
-describe("GET /items?view=now: derived fields (R11)", () => {
-  it("carries touched_at, started_at, and stale (using now_stale_days)", async () => {
+describe("GET /items?view=now", () => {
+  it("carries started_at once work begins", async () => {
     const create = await api("POST", "/items", { title: "a look", is_look: true }, await as(OWNER));
     const item = (await create.json()) as Item;
     await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
-
-    const fresh = await api("GET", "/items?view=now", undefined, await as(OWNER));
-    const { items: freshItems } = (await fresh.json()) as ItemsResponse;
-    const freshItem = freshItems.find((i) => i.id === item.id);
-    expect(freshItem?.touched_at).toBeDefined();
-    expect(freshItem?.stale).toBe(false);
-    expect(freshItem?.started_at).toBeNull();
-
+    const startedAt = async () => {
+      const res = await api("GET", "/items?view=now", undefined, await as(OWNER));
+      return ((await res.json()) as ItemsResponse).items.find((i) => i.id === item.id)?.started_at;
+    };
+    expect(await startedAt()).toBeNull();
     await api("POST", `/items/${item.id}/start`, undefined, await as(OWNER));
-    const started = await api("GET", "/items?view=now", undefined, await as(OWNER));
-    const { items: startedItems } = (await started.json()) as ItemsResponse;
-    expect(startedItems.find((i) => i.id === item.id)?.started_at).not.toBeNull();
+    expect(await startedAt()).toEqual(expect.any(String));
+  });
+});
 
-    // The owner's default now_stale_days is 3; backdate every event on the
-    // item past that so it reads as stale.
-    const fourDaysAgo = new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString();
-    await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
-      .bind(fourDaysAgo, item.id)
+describe("GET /items?q=", () => {
+  const query = async (q: string) =>
+    api("GET", `/items?${new URLSearchParams({ q }).toString()}`, undefined, await as(OWNER));
+  const search = async (q: string) => {
+    const res = await query(q);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as ItemsResponse).items;
+  };
+  const make = async (body: Record<string, unknown>) =>
+    (await (await api("POST", "/items", body, await as(OWNER))).json()) as Item;
+
+  it("finds every state with no age limit, open items first", async () => {
+    const headers = await as(OWNER);
+    const done = await make({ title: "Printer maintenance" });
+    await api("POST", `/items/${done.id}/complete`, {}, headers);
+    await env.DB.prepare("UPDATE items SET completed_at = '2020-01-01T00:00:00.000Z' WHERE id = ?")
+      .bind(done.id)
       .run();
+    const dropped = await make({ title: "Sell the printer" });
+    await api("POST", `/items/${dropped.id}/drop`, { reason: "Kept it" }, headers);
+    const now = await make({ title: "Printer firmware" });
+    await api("POST", `/items/${now.id}/promote`, undefined, headers);
+    await make({ title: "Mop" });
 
-    const stale = await api("GET", "/items?view=now", undefined, await as(OWNER));
-    const { items: staleItems } = (await stale.json()) as ItemsResponse;
-    expect(staleItems.find((i) => i.id === item.id)?.stale).toBe(true);
+    const items = await search("PRINTER");
+    expect(items.map((i) => i.id)).toEqual([now.id, dropped.id, done.id]);
+    expect(items[1]?.drop_reason).toBe("Kept it");
   });
 
-  it("honours the now_stale_days pref", async () => {
-    await api("PATCH", "/me", { prefs: { now_stale_days: 1 } }, await as(OWNER));
-    const create = await api(
-      "POST",
-      "/items",
-      { title: "quick to stale", size: "15m" },
-      await as(OWNER),
-    );
-    const item = (await create.json()) as Item;
-    await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
+  it("needs every word, in the title, note or findings, in any order", async () => {
+    const look = await make({ title: "Check the ducts", note: "Behind the dryer", is_look: true });
+    await api("POST", `/items/${look.id}/complete`, { found: "Six inch flex" }, await as(OWNER));
+    expect((await search("flex dryer ducts")).map((i) => i.id)).toEqual([look.id]);
+    expect(await search("flex washer")).toEqual([]);
+  });
 
-    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-    await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
-      .bind(twoDaysAgo, item.id)
-      .run();
+  it("treats wildcards as text and either apostrophe as the same", async () => {
+    const item = await make({ title: "Phii’s 100% resin_print" });
+    await make({ title: "Plain" });
+    expect((await search("phii's 100% _")).map((i) => i.id)).toEqual([item.id]);
+    expect(await search("%")).toHaveLength(1);
+  });
 
-    const res = await api("GET", "/items?view=now", undefined, await as(OWNER));
-    const { items } = (await res.json()) as ItemsResponse;
-    expect(items.find((i) => i.id === item.id)?.stale).toBe(true);
+  it.each(["", "   ", "x".repeat(201), "a ".repeat(21)])(
+    "rejects a blank or oversized search %#",
+    async (q) => {
+      expect((await query(q)).status).toBe(400);
+    },
+  );
+});
+
+describe("due dates", () => {
+  it("rejects a day that does not exist", async () => {
+    const res = await api("POST", "/items", { title: "x", due_at: "2026-02-31" }, await as(OWNER));
+    expect(res.status).toBe(400);
   });
 });
 

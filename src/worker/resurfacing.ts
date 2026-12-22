@@ -10,6 +10,7 @@ import {
 } from "./db";
 import { badRequest, invalidTransition } from "./errors";
 import { newId } from "./ids";
+import { isValidTimeZone } from "./users";
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const RESURFACE_DECISIONS = [
@@ -64,6 +65,25 @@ function localDateKey(at: number, timeZone: string): number {
   return get("year") * 10_000 + get("month") * 100 + get("day");
 }
 
+export function requireTimeZone(value: unknown): string {
+  const timeZone = typeof value === "string" ? value.trim() : "";
+  if (!timeZone || !isValidTimeZone(timeZone)) {
+    throw badRequest("time_zone must be a valid IANA time zone");
+  }
+  return timeZone;
+}
+
+/** The local calendar day `days` after the one containing `at`, as YYYY-MM-DD. */
+export function localDateAfter(at: number, days: number, timeZone: string): string {
+  const key = localDateKey(at, timeZone);
+  const date = Date.UTC(
+    Math.floor(key / 10_000),
+    (Math.floor(key / 100) % 100) - 1,
+    (key % 100) + days,
+  );
+  return new Date(date).toISOString().slice(0, 10);
+}
+
 /**
  * The first instant belonging to a local calendar day. Searching by the
  * rendered date handles offset changes and rare zones whose day starts at a
@@ -85,12 +105,6 @@ export function startOfLocalDate(date: string, timeZone: string): string {
     throw badRequest("date must be a real calendar day");
   }
 
-  try {
-    localDateKey(nominal, timeZone);
-  } catch {
-    throw badRequest("time_zone must be a valid IANA time zone");
-  }
-
   const target = year * 10_000 + month * 100 + day;
   let low = nominal - 36 * 60 * 60 * 1000;
   let high = nominal + 36 * 60 * 60 * 1000;
@@ -106,6 +120,10 @@ export function startOfLocalDate(date: string, timeZone: string): string {
     throw badRequest("date does not exist in that time zone");
   }
   return new Date(high).toISOString();
+}
+
+export function scheduleFor(date: string, timeZone: string): ResurfaceSchedule {
+  return { date, time_zone: timeZone, resurface_at: startOfLocalDate(date, timeZone) };
 }
 
 const latestScheduleSql = (where: string) => `
@@ -163,13 +181,8 @@ export async function scheduleResurface(c: AppContext): Promise<Response> {
   if (row.state !== "backlog") throw invalidTransition("only backlog items can be scheduled");
 
   const body = await parseJsonBody<ScheduleResurfaceBody>(c);
-  if (typeof body.date !== "string" || typeof body.time_zone !== "string") {
-    throw badRequest("date and time_zone are required");
-  }
-  const date = body.date.trim();
-  const timeZone = body.time_zone.trim();
-  if (!timeZone) throw badRequest("time_zone is required");
-  const resurfaceAt = startOfLocalDate(date, timeZone);
+  if (typeof body.date !== "string") throw badRequest("date is required");
+  const schedule = scheduleFor(body.date.trim(), requireTimeZone(body.time_zone));
   const now = new Date().toISOString();
 
   await env.DB.batch([
@@ -180,12 +193,12 @@ export async function scheduleResurface(c: AppContext): Promise<Response> {
       type: "resurface_scheduled",
       actor: user.email,
       at: now,
-      payload: { date, time_zone: timeZone, resurface_at: resurfaceAt },
+      payload: { ...schedule },
     }),
   ]);
 
   const item = mapItem({ ...row, updated_at: now } as ItemRow);
-  item.resurface = { date, time_zone: timeZone, resurface_at: resurfaceAt };
+  item.resurface = schedule;
   return c.json(item);
 }
 

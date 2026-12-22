@@ -2,6 +2,7 @@ import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import type { Item, RepeatInput } from "../../shared/api";
 import { completeItem, draftItems } from "../api";
+import { localTimeZone } from "../format";
 import { DraftList, draftRow, toSpawnInputs, type DraftRow } from "./DraftList";
 import { useDialog } from "./useDialog";
 
@@ -19,6 +20,9 @@ const REPEAT_PRESETS = [
   { value: "7", label: "a week" },
   { value: "14", label: "2 weeks" },
   { value: "30", label: "a month" },
+  { value: "90", label: "3 months" },
+  { value: "180", label: "6 months" },
+  { value: "365", label: "a year" },
   { value: "custom", label: "custom" },
 ] as const;
 type RepeatPreset = (typeof REPEAT_PRESETS)[number]["value"];
@@ -65,10 +69,7 @@ export function CompleteDialog({ item, onDone, onClose, onError }: Props) {
         text: found,
         context: { title: item.title },
       });
-      setRows((prev) => [
-        ...prev,
-        ...res.items.map((d) => draftRow({ title: d.title, note: d.note, size: d.size ?? "15m" })),
-      ]);
+      setRows((prev) => [...prev, ...res.items.map((d) => draftRow(d))]);
     } catch (err) {
       onError(err);
     } finally {
@@ -92,7 +93,9 @@ export function CompleteDialog({ item, onDone, onClose, onError }: Props) {
     let repeat: RepeatInput | undefined;
     if (wantRepeat) {
       const days = repeatPreset === "custom" ? customDaysNum : Number(repeatPreset);
-      if (Number.isInteger(days) && days >= 1 && days <= 365) repeat = { after_days: days };
+      if (Number.isInteger(days) && days >= 1 && days <= 365) {
+        repeat = { after_days: days, time_zone: localTimeZone() };
+      }
     }
     const spawns = toSpawnInputs(rows);
     onClose();
@@ -182,7 +185,9 @@ export function CompleteDialog({ item, onDone, onClose, onError }: Props) {
                 />
               </label>
             )}
-            <p className="picker-hint">A copy lands in the backlog, due that day.</p>
+            <p className="picker-hint">
+              A copy waits in the backlog and shows up on Now that day. It has no due date.
+            </p>
           </>
         )}
         <div className="dialog-actions">

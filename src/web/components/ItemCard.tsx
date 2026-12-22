@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import type { Item } from "../../shared/api";
-import { dueLabel, relativeTime, sizeLabel } from "../format";
+import { dueLabel, isPutAway, relativeTime, shortDate, sizeLabel } from "../format";
 import { Link } from "../router";
 
 interface Props {
   item: Item;
   actions?: ReactNode;
-  showIntent?: boolean;
+  /** Says which list an open item is on, where a screen mixes them. */
+  showState?: boolean;
   /** Marks the row whose detail is open beside it in the two-pane layout. */
   selected?: boolean;
   /** True for the item pinned as prefs.focus_item (Now only, spec §10). */
@@ -15,16 +16,18 @@ interface Props {
   extra?: ReactNode;
 }
 
-export function ItemMeta({ item, showIntent = true }: Pick<Props, "item" | "showIntent">) {
+export function ItemMeta({ item, showState }: Pick<Props, "item" | "showState">) {
   const finished = item.state === "done" || item.state === "dropped";
   const due = item.due_at && !finished ? dueLabel(item.due_at) : null;
-  const idea = showIntent && item.intent === "idea";
-  if (!item.size && !item.is_look && !idea && !due && !finished) return null;
+  const back = item.resurface && isPutAway(item) ? item.resurface.date : null;
+  const place = showState && !finished ? (item.state === "now" ? "In Now" : "Backlog") : null;
+  if (!item.size && !item.is_look && !place && !due && !back && !finished) return null;
   return (
     <span className="item-meta">
+      {place && <span>{place}</span>}
       {item.size && <span>{sizeLabel(item.size)}</span>}
       {item.is_look && <span className="badge-look">Look</span>}
-      {idea && <span>Idea</span>}
+      {back && <span>Back {shortDate(back)}</span>}
       {due && (
         <span className={`badge-due${due.overdue ? " overdue" : due.soon ? " soon" : ""}`}>
           {due.text}
@@ -40,7 +43,7 @@ export function ItemMeta({ item, showIntent = true }: Pick<Props, "item" | "show
   );
 }
 
-export function ItemCard({ item, actions, showIntent = true, selected, focused, extra }: Props) {
+export function ItemCard({ item, actions, showState, selected, focused, extra }: Props) {
   const finished = item.state === "done" || item.state === "dropped";
   return (
     <li
@@ -50,7 +53,7 @@ export function ItemCard({ item, actions, showIntent = true, selected, focused, 
       <div className="item-card-main">
         <Link to={`/items/${item.id}`} className="item-title" aria-label={item.title}>
           <span className="item-title-text">{item.title}</span>
-          <ItemMeta item={item} showIntent={showIntent} />
+          <ItemMeta item={item} showState={showState} />
         </Link>
         {item.is_look && !finished && !item.started_at && (
           <p className="look-rule">15 minutes, then write down what you found.</p>

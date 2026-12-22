@@ -1,5 +1,6 @@
 import {
   DEMOTE_REASONS,
+  FOCUS_ITEM_PREF,
   SIZES,
   type CompleteBody,
   type DemoteBody,
@@ -7,12 +8,14 @@ import {
   type Item,
   type PromoteBody,
   type RepeatInput,
+  type ResurfaceSchedule,
   type SpawnInput,
   type SplitBody,
 } from "../shared/api";
 import {
   type AppContext,
   type ItemRow,
+  type UserRow,
   eventInsert,
   getItemRow,
   mapItem,
@@ -22,7 +25,8 @@ import {
 } from "./db";
 import { ApiError, badRequest, invalidTransition, notFound } from "./errors";
 import { newId } from "./ids";
-import { attachNowMeta, staleDaysFor } from "./now-meta";
+import { attachStartedAt } from "./now-meta";
+import { requireTimeZone, scheduleFor, localDateAfter } from "./resurfacing";
 
 async function reload(env: Env, id: string): Promise<Item> {
   const row = await getItemRow(env, id);
@@ -30,19 +34,28 @@ async function reload(env: Env, id: string): Promise<Item> {
   return mapItem(row);
 }
 
-/** Validates one spawn/split entry: title non-empty, size a known Size. */
+/** Unpins `itemId` as it leaves Now. A no-op when something else is pinned. */
+function clearFocus(env: Env, user: UserRow, itemId: string): D1PreparedStatement {
+  const path = `$.${FOCUS_ITEM_PREF}`;
+  return env.DB.prepare(
+    "UPDATE users SET prefs = json_remove(prefs, ?) WHERE email = ? AND json_extract(prefs, ?) = ?",
+  ).bind(path, user.email, path, itemId);
+}
+
+/** Validates one spawn/split entry: title non-empty, size a known Size or absent. */
 function requireSpawnInput(v: unknown, label: string): SpawnInput {
   if (!v || typeof v !== "object") throw badRequest(`${label} is required`);
   const entry = v as Record<string, unknown>;
   if (typeof entry.title !== "string" || !entry.title.trim()) {
     throw badRequest(`${label}.title is required`);
   }
-  if (!(SIZES as readonly string[]).includes(entry.size as string)) {
+  const size = entry.size ?? null;
+  if (size !== null && !(SIZES as readonly unknown[]).includes(size)) {
     throw badRequest(`${label}.size is invalid`);
   }
   return {
     title: entry.title.trim(),
-    size: entry.size as SpawnInput["size"],
+    size: size as SpawnInput["size"],
     note: typeof entry.note === "string" ? entry.note : "",
   };
 }
@@ -65,7 +78,7 @@ function insertSpawnedItem(
     opts.id,
     input.title,
     input.note ?? "",
-    input.size,
+    input.size ?? null,
     opts.spawnedFrom,
     opts.actor,
     opts.now,
@@ -74,35 +87,27 @@ function insertSpawnedItem(
 }
 
 /** Inserts the backlog copy made by complete's `repeat` (spec §7.2): same
- * title/note/size/is_look as `row`, due on `dueAt`. */
+ * title/note/size/is_look as `row`, with no due date. */
 function insertRepeatedItem(
   env: Env,
   row: ItemRow,
-  opts: { id: string; dueAt: string; spawnedFrom: string; actor: string; now: string },
+  opts: { id: string; spawnedFrom: string; actor: string; now: string },
 ): D1PreparedStatement {
   return env.DB.prepare(
     `INSERT INTO items
-      (id, title, note, state, is_look, size, due_at, spawned_from, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?, ?)`,
+      (id, title, note, state, is_look, size, spawned_from, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, 'backlog', ?, ?, ?, ?, ?, ?)`,
   ).bind(
     opts.id,
     row.title,
     row.note,
     row.is_look,
     row.size,
-    opts.dueAt,
     opts.spawnedFrom,
     opts.actor,
     opts.now,
     opts.now,
   );
-}
-
-/** UTC calendar date `days` after `fromIso`, as YYYY-MM-DD. */
-function addDaysAsDate(fromIso: string, days: number): string {
-  const d = new Date(fromIso);
-  const shifted = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + days));
-  return shifted.toISOString().slice(0, 10);
 }
 
 async function setLook(c: AppContext, mark: boolean): Promise<Response> {
@@ -140,34 +145,6 @@ async function setLook(c: AppContext, mark: boolean): Promise<Response> {
 export const markLook = (c: AppContext) => setLook(c, true);
 export const unmarkLook = (c: AppContext) => setLook(c, false);
 
-/** "I looked at this and decided to keep it" (spec §7.2, R11 touch). Changes
- * nothing but updated_at; the reviewed event is what un-stales the item. */
-export async function keep(c: AppContext): Promise<Response> {
-  const env = c.env;
-  const user = c.get("user");
-  const id = requiredParam(c, "id");
-  const row = await requireItemRow(env, id);
-
-  if (row.state !== "backlog" && row.state !== "now") {
-    throw invalidTransition("item is not in backlog or now");
-  }
-
-  const now = new Date().toISOString();
-  await env.DB.batch([
-    env.DB.prepare("UPDATE items SET updated_at = ? WHERE id = ?").bind(now, id),
-    eventInsert(env, {
-      id: newId(),
-      item_id: id,
-      type: "reviewed",
-      actor: user.email,
-      at: now,
-      payload: { state: row.state },
-    }),
-  ]);
-
-  return c.json(await reload(env, id));
-}
-
 /** Records beginning work; for a Look this also (re)starts its clock. */
 export async function start(c: AppContext): Promise<Response> {
   const env = c.env;
@@ -191,7 +168,7 @@ export async function start(c: AppContext): Promise<Response> {
   ]);
 
   const item = await reload(env, id);
-  await attachNowMeta(env, [item], staleDaysFor(user));
+  await attachStartedAt(env, [item]);
   return c.json(item);
 }
 
@@ -203,7 +180,6 @@ export async function promote(c: AppContext): Promise<Response> {
   const body = await parseJsonBody<PromoteBody>(c);
 
   if (row.state !== "backlog") throw invalidTransition("item is not in backlog");
-  if (!row.size && !row.is_look) throw new ApiError(409, "needs_size", "item has no size");
 
   const cap = user.now_cap;
   const { results: nowRows } = await env.DB.prepare(
@@ -233,6 +209,7 @@ export async function promote(c: AppContext): Promise<Response> {
           at: now,
           payload: { reason: "swapped" },
         }),
+        clearFocus(env, user, swapRow.id),
       );
     } else {
       await eventInsert(env, {
@@ -253,18 +230,6 @@ export async function promote(c: AppContext): Promise<Response> {
     env.DB.prepare(
       "UPDATE items SET state = 'now', promoted_at = ?, updated_at = ? WHERE id = ?",
     ).bind(now, now, id),
-    eventInsert(
-      env,
-      {
-        id: newId(),
-        item_id: id,
-        type: "intent_changed",
-        actor: user.email,
-        at: now,
-        payload: { intent: "task" },
-      },
-      "ifIdea",
-    ),
     eventInsert(env, {
       id: newId(),
       item_id: id,
@@ -307,6 +272,7 @@ export async function demote(c: AppContext): Promise<Response> {
       at: now,
       payload: { reason: body.reason },
     }),
+    clearFocus(env, user, id),
   ]);
 
   return c.json(await reload(env, id));
@@ -342,13 +308,14 @@ export async function complete(c: AppContext): Promise<Response> {
   ) {
     throw badRequest("repeat.after_days must be an integer between 1 and 365");
   }
-  const repeatId = repeat ? newId() : null;
 
   const now = new Date().toISOString();
-  const repeatDueAt = repeat ? addDaysAsDate(now, repeat.after_days) : null;
-  const minutesInNow = row.promoted_at
-    ? Math.round((Date.parse(now) - Date.parse(row.promoted_at)) / 60000)
-    : 0;
+  let repeated: { id: string; schedule: ResurfaceSchedule } | null = null;
+  if (repeat) {
+    const timeZone = requireTimeZone(repeat.time_zone);
+    const date = localDateAfter(Date.parse(now), repeat.after_days, timeZone);
+    repeated = { id: newId(), schedule: scheduleFor(date, timeZone) };
+  }
 
   const statements = [
     env.DB.prepare(
@@ -363,9 +330,15 @@ export async function complete(c: AppContext): Promise<Response> {
       payload: {
         ...(found ? { found } : {}),
         ...(spawnIds.length ? { spawned: spawnIds } : {}),
-        minutes_in_now: minutesInNow,
+        // Finished straight from the backlog, it spent no time in Now.
+        ...(row.state === "now" && row.promoted_at
+          ? {
+              minutes_in_now: Math.round((Date.parse(now) - Date.parse(row.promoted_at)) / 60000),
+            }
+          : {}),
       },
     }),
+    clearFocus(env, user, id),
   ];
 
   spawnInputs.forEach((input, i) => {
@@ -390,24 +363,29 @@ export async function complete(c: AppContext): Promise<Response> {
     );
   });
 
-  if (repeatId && repeatDueAt) {
+  if (repeated) {
     statements.push(
       insertRepeatedItem(env, row, {
-        id: repeatId,
-        dueAt: repeatDueAt,
+        id: repeated.id,
         spawnedFrom: id,
         actor: user.email,
         now,
       }),
-    );
-    statements.push(
       eventInsert(env, {
         id: newId(),
-        item_id: repeatId,
+        item_id: repeated.id,
         type: "created",
         actor: user.email,
         at: now,
-        payload: { source: "repeat", due_at: repeatDueAt },
+        payload: { source: "repeat" },
+      }),
+      eventInsert(env, {
+        id: newId(),
+        item_id: repeated.id,
+        type: "resurface_scheduled",
+        actor: user.email,
+        at: now,
+        payload: { ...repeated.schedule },
       }),
     );
   }
@@ -419,7 +397,9 @@ export async function complete(c: AppContext): Promise<Response> {
   if (spawnIds.length) {
     response.spawned = await Promise.all(spawnIds.map((sid) => reload(env, sid)));
   }
-  if (repeatId) response.repeated = await reload(env, repeatId);
+  if (repeated) {
+    response.repeated = { ...(await reload(env, repeated.id)), resurface: repeated.schedule };
+  }
   return c.json(response);
 }
 
@@ -447,6 +427,7 @@ export async function drop(c: AppContext): Promise<Response> {
       at: now,
       payload: body.reason ? { reason: body.reason } : {},
     }),
+    clearFocus(env, user, id),
   ]);
 
   return c.json(await reload(env, id));

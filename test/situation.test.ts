@@ -30,13 +30,16 @@ it("skips inference on an empty backlog", async () => {
   expect(await (await match()).json()).toEqual({ ids: [] });
 });
 
-it("only offers matching backlog tasks and ideas, leaving history untouched", async () => {
-  const idea = await create("Watch a short film", { intent: "idea", note: "On the laptop" });
+it("only offers matching available backlog items, leaving history untouched", async () => {
+  const film = await create("Watch a short film", { note: "On the laptop" });
   const task = await create("Reply to email", { size: "15m" });
   await create("Move a cabinet");
   await create("Maybe go outside");
   const other = await create("Already picked", { size: "1h" });
   await api("POST", `/items/${other.id}/promote`, {}, headers);
+  const later = await create("Put away until spring", { size: "15m" });
+  const schedule = { date: "2099-04-09", time_zone: "America/Chicago" };
+  await api("POST", `/items/${later.id}/resurface`, schedule, headers);
   const history = async () => (await api("GET", "/events", undefined, headers)).json();
   const before = await history();
   const evaluated: string[] = [];
@@ -46,14 +49,14 @@ it("only offers matching backlog tasks and ideas, leaving history untouched", as
     for (const [key, { instructions }] of Object.entries(input.questions)) {
       const { title, size, note } = instructions;
       evaluated.push(title);
-      const fits = input.state.situation === situation && (size === "15m" || note === idea.note);
+      const fits = input.state.situation === situation && (size === "15m" || note === film.note);
       answers[key] = { type: "noul", noul: fits ? 0.9 : title.startsWith("Maybe") ? 0.5 : 0.01 };
     }
     return { answers };
   });
   const { ids } = (await (await match()).json()) as SituationResponse;
-  expect(evaluated.sort()).toEqual(["Maybe go outside", "Move a cabinet", task.title, idea.title]);
-  expect(ids.sort()).toEqual([idea.id, task.id].sort());
+  expect(evaluated.sort()).toEqual(["Maybe go outside", "Move a cabinet", task.title, film.title]);
+  expect(ids.sort()).toEqual([film.id, task.id].sort());
   expect(await history()).toEqual(before);
 });
 

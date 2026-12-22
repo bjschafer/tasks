@@ -30,31 +30,18 @@ describe("PATCH /me", () => {
     expect(res2.status).toBe(400);
   });
 
-  it("replaces prefs wholesale", async () => {
-    await api("PATCH", "/me", { prefs: { theme: "dark" } }, await as(OWNER));
+  it("merges prefs key by key, so a device with an old copy undoes nothing", async () => {
+    await api("PATCH", "/me", { prefs: { theme: "dark", layout: "wide" } }, await as(OWNER));
     const res = await api("PATCH", "/me", { prefs: { layout: "compact" } }, await as(OWNER));
-    const me = (await res.json()) as Me;
-    expect(me.prefs).toEqual({ layout: "compact" });
+    expect(((await res.json()) as Me).prefs).toEqual({ theme: "dark", layout: "compact" });
+
+    const cleared = await api("PATCH", "/me", { prefs: { theme: null } }, await as(OWNER));
+    expect(((await cleared.json()) as Me).prefs).toEqual({ layout: "compact" });
   });
 
   it("rejects a non-object prefs value", async () => {
     const res = await api("PATCH", "/me", { prefs: "not an object" }, await as(OWNER));
     expect(res.status).toBe(400);
-  });
-
-  it("validates now_stale_days: integer 1..30", async () => {
-    const ok = await api("PATCH", "/me", { prefs: { now_stale_days: 5 } }, await as(OWNER));
-    expect(ok.status).toBe(200);
-    expect(((await ok.json()) as Me).prefs.now_stale_days).toBe(5);
-
-    const tooLow = await api("PATCH", "/me", { prefs: { now_stale_days: 0 } }, await as(OWNER));
-    expect(tooLow.status).toBe(400);
-
-    const tooHigh = await api("PATCH", "/me", { prefs: { now_stale_days: 31 } }, await as(OWNER));
-    expect(tooHigh.status).toBe(400);
-
-    const notInt = await api("PATCH", "/me", { prefs: { now_stale_days: 2.5 } }, await as(OWNER));
-    expect(notInt.status).toBe(400);
   });
 
   it("validates digest_hour: null or integer 0..23", async () => {

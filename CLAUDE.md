@@ -30,7 +30,7 @@ bun run cf-typegen     # regenerate worker-configuration.d.ts after wrangler.jso
 ```text
 src/shared/api.ts   the API contract types; the only file both halves import
 src/worker/         Hono app: auth, rules, handlers, digest push, stats
-src/web/            React PWA: Now / Backlog / Review screens, polling, share target
+src/web/            React PWA: Now / Backlog / Pick / Done screens, search, polling, share target
 migrations/         D1 migrations (wrangler d1 migrations)
 test/               route tests against the Worker in Miniflare
 e2e/                playwright specs (*.spec.ts) driving the real UI on :5173
@@ -43,6 +43,7 @@ e2e/                playwright specs (*.spec.ts) driving the real UI on :5173
 - **Push is best-effort.** It carries only the daily digest, is sent inside `ctx.waitUntil`, and a failure never fails anything.
 - **No new columns on `items`** (spec §12). New per-item data goes in event `payload` or user `prefs` first.
 - Auth fails closed: any identity other than `OWNER_EMAIL` gets 403, and `DEV_ACTOR` is honoured only from `.dev.vars`, never from `wrangler.jsonc`.
+- **Items come back only on a day the user chose** (Bring back, or a due date). Don't add age-based prompts, review queues or counts; they were tried and removed (spec §5).
 - **Workers AI only drafts.** `POST /ai/draft-items` writes nothing; drafted items are created through the normal endpoints (complete, split, `POST /items`) after the user confirms them. Tests stub the model with `setModelRunner` (`src/worker/ai.ts`).
 
 ## Conventions

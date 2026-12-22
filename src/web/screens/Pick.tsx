@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Item } from "../../shared/api";
-import { useApp } from "../App";
 import { getItems, matchSituation } from "../api";
+import { useItemActions } from "../components/ItemActions";
 import { ItemMeta } from "../components/ItemCard";
 import { LapCats } from "../components/LapCats";
+import { MoreMenu } from "../components/MoreMenu";
 import { ShuffleIcon } from "../components/PickLink";
-import { SizePicker } from "../components/SizePicker";
-import { SwapDialog } from "../components/SwapDialog";
-import { usePolling, usePromoteFlow } from "../hooks";
+import { isPutAway } from "../format";
+import { usePolling } from "../hooks";
 import { useRouter } from "../router";
 
 // Only the IDs survive a poll: edits stay visible without moving the choices around.
@@ -28,8 +28,10 @@ type Matches = { situation: string; ids: Set<string> };
 const QUICK = [
   { label: "Cat on my lap", situation: "Cat on my lap" },
   { label: "Desk", situation: "At my desk with my computer" },
-  { label: "Printlab", situation: "In the printlab" },
-  { label: "Woodshop", situation: "In the woodshop" },
+  { label: "15 minutes", situation: "I have about 15 minutes" },
+  // Being there to use the place keeps out what a phone could do anywhere.
+  { label: "Printlab", situation: "In the printlab, here to use what’s in it" },
+  { label: "Woodshop", situation: "In the woodshop, here to use what’s in it" },
 ];
 
 function SituationForm({
@@ -131,8 +133,7 @@ function SituationForm({
   );
 }
 
-function Choices({ items: backlog }: { items: Item[] }) {
-  const { reportError, refreshMe } = useApp();
+function Choices({ items: backlog, onChanged }: { items: Item[]; onChanged: () => void }) {
   const { navigate } = useRouter();
   const [matches, setMatches] = useState<Matches | null>(null);
   const items = useMemo(
@@ -143,9 +144,9 @@ function Choices({ items: backlog }: { items: Item[] }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const choices = useMemo(() => items.filter((item) => hand.current.has(item.id)), [items, hand]);
   const hasMore = items.some((item) => !hand.seen.has(item.id));
-  const promote = usePromoteFlow(reportError, () => {
-    refreshMe();
-    navigate("/", { replace: true });
+  const actions = useItemActions((_, change) => {
+    if (change === "promoted") navigate("/", { replace: true });
+    else onChanged();
   });
 
   function next() {
@@ -168,7 +169,7 @@ function Choices({ items: backlog }: { items: Item[] }) {
 
   return (
     <>
-      <SituationForm matches={matches} onApply={apply} disabled={promote.pending} />
+      <SituationForm matches={matches} onApply={apply} disabled={actions.pending} />
       <ul className="pick-list" aria-live="polite" aria-label="Suggestions">
         {choices.map((item) => {
           const open = expanded === item.id;
@@ -199,14 +200,31 @@ function Choices({ items: backlog }: { items: Item[] }) {
                 <div className="pick-details">
                   {item.note && <p>{item.note}</p>}
                   {item.is_look && <p>15 minutes, then write down what you found.</p>}
-                  {item.intent === "idea" && <p>Adding this to Now turns it into a task.</p>}
-                  <button
-                    type="button"
-                    disabled={promote.pending}
-                    onClick={() => promote.start(item)}
-                  >
-                    Add to Now
-                  </button>
+                  <div className="pick-actions">
+                    <button
+                      type="button"
+                      disabled={actions.pending}
+                      onClick={() => actions.doNow(item)}
+                    >
+                      Do this now
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={actions.pending}
+                      onClick={() => actions.addToNow(item)}
+                    >
+                      Add to Now
+                    </button>
+                    <MoreMenu
+                      label={item.title}
+                      actions={[
+                        { label: "Already did it", onSelect: () => actions.complete(item) },
+                        { label: "Bring back…", onSelect: () => actions.bringBack(item) },
+                        { label: "Drop", onSelect: () => actions.drop(item), danger: true },
+                      ]}
+                    />
+                  </div>
                 </div>
               )}
             </li>
@@ -225,24 +243,13 @@ function Choices({ items: backlog }: { items: Item[] }) {
           type="button"
           className="secondary pick-more"
           onClick={next}
-          disabled={promote.pending}
+          disabled={actions.pending}
         >
           <ShuffleIcon />
           {hasMore ? "Show me others" : "Shuffle again"}
         </button>
       )}
-      <SizePicker
-        open={promote.sizeTarget !== null}
-        item={promote.sizeTarget}
-        onSelect={promote.chooseSize}
-        onClose={promote.cancel}
-        title="Pick a size to add to Now"
-      />
-      <SwapDialog
-        error={promote.swapTarget?.error ?? null}
-        onSelect={promote.chooseSwap}
-        onClose={promote.cancel}
-      />
+      {actions.dialogs}
     </>
   );
 }
@@ -250,6 +257,7 @@ function Choices({ items: backlog }: { items: Item[] }) {
 export function Pick() {
   const { back } = useRouter();
   const { data, loading, error, refetch } = usePolling(() => getItems({ view: "backlog" }), []);
+  const available = useMemo(() => data?.items.filter((item) => !isPutAway(item)), [data]);
   return (
     <div className="screen pick-screen">
       <h1>What sounds good?</h1>
@@ -262,9 +270,9 @@ export function Pick() {
           </button>
         </div>
       )}
-      {data && data.items.length > 0 && <Choices items={data.items} />}
-      {!error && data?.items.length === 0 && (
-        <p>There’s nothing in your backlog to pick from yet.</p>
+      {available && available.length > 0 && <Choices items={available} onChanged={refetch} />}
+      {!error && available?.length === 0 && (
+        <p>There’s nothing in your backlog to pick from right now.</p>
       )}
       <button type="button" className="secondary pick-leave" onClick={() => back("/")}>
         Never mind

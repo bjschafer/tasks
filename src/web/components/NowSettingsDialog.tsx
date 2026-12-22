@@ -1,14 +1,9 @@
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
-import {
-  DEFAULT_NOW_STALE_DAYS,
-  DIGEST_HOUR_PREF,
-  DIGEST_TZ_PREF,
-  NOW_STALE_DAYS_PREF,
-  type Me,
-} from "../../shared/api";
+import { DIGEST_HOUR_PREF, DIGEST_TZ_PREF, type Me } from "../../shared/api";
 import { useApp } from "../App";
 import { getDigest, getPushKey, patchMe, subscribePush, unsubscribePush } from "../api";
+import { localTimeZone } from "../format";
 import { useDialog } from "./useDialog";
 
 interface Props {
@@ -171,9 +166,8 @@ function DigestControl({
     try {
       await patchMe({
         prefs: {
-          ...me.prefs,
           [DIGEST_HOUR_PREF]: value === "" ? null : Number(value),
-          [DIGEST_TZ_PREF]: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          [DIGEST_TZ_PREF]: localTimeZone(),
         },
       });
       onRefresh();
@@ -206,8 +200,8 @@ function DigestControl({
         {preview === undefined ? "" : (preview ?? "Nothing to say right now.")}
       </p>
       <p className="picker-hint">
-        Once a day it says where things stand. It never asks you to do anything, and it stays quiet
-        when there is nothing to say.
+        Once a day it says what is due, what has come back and what is in Now. It never asks you to
+        do anything, and it stays quiet when there is nothing to say.
       </p>
     </div>
   );
@@ -237,33 +231,22 @@ export function NowSettingsDialog({ open, me, onClose, onSaved, onError }: Props
   const ref = useDialog(open, onClose);
   const { refreshMe } = useApp();
   const [nowCap, setNowCap] = useState(String(me.now_cap));
-  const [staleDays, setStaleDays] = useState(
-    String(me.prefs[NOW_STALE_DAYS_PREF] ?? DEFAULT_NOW_STALE_DAYS),
-  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (open) {
-      setNowCap(String(me.now_cap));
-      setStaleDays(String(me.prefs[NOW_STALE_DAYS_PREF] ?? DEFAULT_NOW_STALE_DAYS));
-    }
+    if (open) setNowCap(String(me.now_cap));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const capNum = Number(nowCap);
-  const staleNum = Number(staleDays);
   const capValid = Number.isInteger(capNum) && capNum >= 1 && capNum <= 20;
-  const staleValid = Number.isInteger(staleNum) && staleNum >= 1 && staleNum <= 30;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!capValid || !staleValid) return;
+    if (!capValid) return;
     setSaving(true);
     try {
-      await patchMe({
-        now_cap: capNum,
-        prefs: { ...me.prefs, [NOW_STALE_DAYS_PREF]: staleNum },
-      });
+      await patchMe({ now_cap: capNum });
       onSaved();
     } catch (err) {
       onError(err);
@@ -286,22 +269,12 @@ export function NowSettingsDialog({ open, me, onClose, onSaved, onError }: Props
             onChange={(e) => setNowCap(e.target.value)}
           />
         </label>
-        <label>
-          Days before a Now item is ready for a check-in
-          <input
-            type="number"
-            min={1}
-            max={30}
-            value={staleDays}
-            onChange={(e) => setStaleDays(e.target.value)}
-          />
-        </label>
         {open && <DigestSection me={me} onError={onError} onRefresh={refreshMe} />}
         <div className="dialog-actions">
           <button type="button" className="secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" disabled={!capValid || !staleValid || saving}>
+          <button type="submit" disabled={!capValid || saving}>
             Save
           </button>
         </div>

@@ -5,8 +5,6 @@ import { getUserRow, type UserRow } from "../src/worker/db";
 import { buildDigest, runDigest } from "../src/worker/digest";
 import { api, as, OWNER } from "./helpers";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** Provisions the owner row (auth middleware does this lazily on any request)
  * and returns it, for callers that need a UserRow to hand to buildDigest. */
 async function ensureUser(): Promise<UserRow> {
@@ -22,10 +20,42 @@ describe("buildDigest wording (spec §15.1)", () => {
     expect(await buildDigest(env, user)).toBeNull();
   });
 
-  it("does not mix fresh capture sorting into the aging review segment", async () => {
+  it("stays silent about untouched backlog items, however old", async () => {
     const user = await ensureUser();
-    await api("POST", "/items", { title: "fresh capture" }, await as(OWNER));
+    await api("POST", "/items", { title: "old backlog" }, await as(OWNER));
+    await env.DB.prepare("UPDATE item_events SET at = '2000-01-01T00:00:00.000Z'").run();
     expect(await buildDigest(env, user)).toBeNull();
+  });
+
+  it("names what is due even when Now is empty, on the user's own calendar", async () => {
+    await ensureUser();
+    const headers = await as(OWNER);
+    await api("PATCH", "/me", { prefs: { digest_tz: "America/Chicago" } }, headers);
+    const user = await ensureUser();
+    await Promise.all(
+      ["Mail the cards", "Renew the passport", "Pay the plumber"].map((title) =>
+        api("POST", "/items", { title, due_at: "2026-12-23" }, headers),
+      ),
+    );
+
+    // 9pm on the 21st at home, then 9pm on the 22nd.
+    expect(await buildDigest(env, user, Date.parse("2026-12-22T03:00:00Z"))).toBeNull();
+    expect(await buildDigest(env, user, Date.parse("2026-12-23T03:00:00Z"))).toMatch(
+      /^Due: .+, .+ and 1 more$/,
+    );
+  });
+
+  it("shortens a long title", async () => {
+    const user = await ensureUser();
+    await api(
+      "POST",
+      "/items",
+      { title: "word ".repeat(40).trim(), due_at: "2026-12-01" },
+      await as(OWNER),
+    );
+    const body = await buildDigest(env, user, Date.parse("2026-12-02T00:00:00Z"));
+    expect(body).toMatch(/^Due: (word )+word…$/);
+    expect(body?.length).toBeLessThanOrEqual("Due: ".length + 60);
   });
 
   it("Now only", async () => {
@@ -37,37 +67,7 @@ describe("buildDigest wording (spec §15.1)", () => {
     expect(await buildDigest(env, user)).toBe("Now: 1");
   });
 
-  it("Now with an item ready for a check-in names its quiet days", async () => {
-    const user = await ensureUser();
-    const create = await api("POST", "/items", { title: "stale", size: "15m" }, await as(OWNER));
-    const item = (await create.json()) as Item;
-    await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
-    // The owner's default now_stale_days is 3.
-    const fiveDaysAgo = new Date(Date.now() - 5 * DAY_MS).toISOString();
-    await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
-      .bind(fiveDaysAgo, item.id)
-      .run();
-
-    // The stale Now item also counts toward the review segment (spec §15.1:
-    // "stale Now + backlog untouched 7 days").
-    expect(await buildDigest(env, user)).toBe(
-      "Now: 1, 1 ready for a check-in after 5 days. 1 waiting for a decision",
-    );
-  });
-
-  it("review only: backlog untouched for 7 days, no Now segment", async () => {
-    const user = await ensureUser();
-    const create = await api("POST", "/items", { title: "old backlog" }, await as(OWNER));
-    const item = (await create.json()) as Item;
-    const eightDaysAgo = new Date(Date.now() - 8 * DAY_MS).toISOString();
-    await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
-      .bind(eightDaysAgo, item.id)
-      .run();
-
-    expect(await buildDigest(env, user)).toBe("1 waiting for a decision");
-  });
-
-  it("counts a scheduled item only once its bring-back instant arrives", async () => {
+  it("names a scheduled item only once its bring-back instant arrives", async () => {
     const user = await ensureUser();
     const create = await api("POST", "/items", { title: "later" }, await as(OWNER));
     const item = (await create.json()) as Item;
@@ -85,7 +85,7 @@ describe("buildDigest wording (spec §15.1)", () => {
     )
       .bind("2000-01-01T06:00:00.000Z", item.id)
       .run();
-    expect(await buildDigest(env, user)).toBe("1 waiting for a decision");
+    expect(await buildDigest(env, user)).toBe("Back: later");
   });
 
   it("appends done this week after Now", async () => {

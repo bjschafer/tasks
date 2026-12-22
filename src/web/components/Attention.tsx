@@ -1,17 +1,20 @@
-import { useState } from "react";
-import type { AttentionResponse } from "../../shared/api";
+import { type ReactNode, useState } from "react";
+import type { Item } from "../../shared/api";
 import { dueLabel } from "../format";
+import type { Dates } from "../hooks";
 import { Link } from "../router";
 
 interface Props {
-  dates: AttentionResponse | "checking" | "failed";
+  dates: Dates;
   compact: boolean;
   onRetry: () => void;
+  /** What can be done about an item that has come back, shown on its row. */
+  returnActions: (item: Item) => ReactNode;
 }
 
 const PREVIEW = 2;
 
-export function Attention({ dates, compact, onRetry }: Props) {
+export function Attention({ dates, compact, onRetry, returnActions }: Props) {
   const [expanded, setExpanded] = useState(false);
   if (typeof dates === "string") {
     return (
@@ -45,8 +48,10 @@ export function Attention({ dates, compact, onRetry }: Props) {
       <div className="attention-heading">
         {due.length ? (
           <h2>{collapsed ? `${due.length} due` : "Due"} in the next 24 hours or overdue</h2>
+        ) : dates.checking ? (
+          <p>Checking dates…</p>
         ) : (
-          <p>No Tasks due in the next 24 hours or overdue.</p>
+          <p>Nothing due in the next 24 hours or overdue.</p>
         )}
         <button
           type="button"
@@ -94,6 +99,7 @@ export function Attention({ dates, compact, onRetry }: Props) {
               ).map((item) => (
                 <li key={item.id}>
                   <Link to={`/items/${item.id}`}>{item.title}</Link>
+                  {returnActions(item)}
                 </li>
               ))}
             </ul>

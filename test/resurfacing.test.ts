@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
-import type { Item, ItemDetailResponse, ReviewNextResponse } from "../src/shared/api";
-import { startOfLocalDate } from "../src/worker/resurfacing";
+import type { Item, ItemDetailResponse, ItemsResponse } from "../src/shared/api";
+import { localDateAfter, startOfLocalDate } from "../src/worker/resurfacing";
 import { describe, expect, it } from "vitest";
 import { api, as, OWNER } from "./helpers";
 
@@ -33,20 +33,23 @@ async function makeScheduleDue(id: string): Promise<void> {
     .run();
 }
 
-async function review(): Promise<ReviewNextResponse> {
-  const response = await api("GET", "/review/next?mode=aging", undefined, await as(OWNER));
-  return (await response.json()) as ReviewNextResponse;
-}
-
 describe("local resurfacing dates", () => {
   it("uses the start of the intended local day across DST boundaries", () => {
     expect(startOfLocalDate("2026-03-08", "America/Chicago")).toBe("2026-03-08T06:00:00.000Z");
     expect(startOfLocalDate("2026-11-01", "America/Chicago")).toBe("2026-11-01T05:00:00.000Z");
   });
+
+  it("counts days from the local date, not the UTC one it has already rolled into", () => {
+    // 10:37pm on 26 October in Chicago.
+    const evening = Date.parse("2026-10-27T03:37:16Z");
+    expect(localDateAfter(evening, 1, "America/Chicago")).toBe("2026-10-27");
+    expect(localDateAfter(evening, 1, "UTC")).toBe("2026-10-28");
+    expect(localDateAfter(evening, 90, "America/Chicago")).toBe("2027-01-24");
+  });
 });
 
 describe("item resurfacing", () => {
-  it("suppresses review until the chosen day, then stays until a decision", async () => {
+  it("is carried by the backlog list until a decision consumes it", async () => {
     const item = await create();
     const scheduled = await schedule(item.id);
     expect(scheduled.status).toBe(200);
@@ -55,25 +58,14 @@ describe("item resurfacing", () => {
       resurface: { date: "2099-06-12", time_zone: "America/Chicago" },
     });
 
-    const old = "2000-01-01T00:00:00.000Z";
-    await env.DB.prepare("UPDATE item_events SET at = ? WHERE item_id = ?")
-      .bind(old, item.id)
-      .run();
-    expect((await review()).item).toBeNull();
-    const recent = await api("GET", "/review/next?mode=recent", undefined, await as(OWNER));
-    expect(((await recent.json()) as ReviewNextResponse).item).toBeNull();
+    const listed = async () => {
+      const res = await api("GET", "/items?view=backlog", undefined, await as(OWNER));
+      return ((await res.json()) as ItemsResponse).items.find((i) => i.id === item.id);
+    };
+    expect((await listed())?.resurface?.date).toBe("2099-06-12");
 
-    await makeScheduleDue(item.id);
-    expect((await review()).item).toMatchObject({
-      id: item.id,
-      resurface: { date: "2099-06-12" },
-    });
-    expect((await review()).item?.id).toBe(item.id);
-
-    await api("POST", `/items/${item.id}/keep`, undefined, await as(OWNER));
-    expect((await review()).item).toBeNull();
-    const detail = await api("GET", `/items/${item.id}`, undefined, await as(OWNER));
-    expect(((await detail.json()) as ItemDetailResponse).resurface).toBeNull();
+    await api("DELETE", `/items/${item.id}/resurface`, undefined, await as(OWNER));
+    expect(await listed()).toMatchObject({ state: "backlog", resurface: null });
   });
 
   it("reschedules and cancels durably without changing the due date", async () => {
@@ -115,12 +107,10 @@ describe("item resurfacing", () => {
     await schedule(item.id);
     await makeScheduleDue(item.id);
     await api("POST", `/items/${item.id}/drop`, {}, await as(OWNER));
-    expect((await review()).item).toBeNull();
     await api("POST", `/items/${item.id}/restore`, undefined, await as(OWNER));
 
     const detail = await api("GET", `/items/${item.id}`, undefined, await as(OWNER));
     expect(((await detail.json()) as ItemDetailResponse).resurface).toBeNull();
-    expect((await review()).item).toBeNull();
   });
 
   it("enforces backlog state and validation", async () => {

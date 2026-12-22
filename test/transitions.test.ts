@@ -2,8 +2,10 @@ import type {
   CompleteResponse,
   Item,
   ItemDetailResponse,
+  Me,
   PromoteResponse,
 } from "../src/shared/api";
+import { localDateAfter } from "../src/worker/resurfacing";
 import { describe, expect, it } from "vitest";
 import { api, as, OWNER } from "./helpers";
 
@@ -18,17 +20,12 @@ async function eventsFor(id: string) {
 }
 
 describe("promote", () => {
-  it("needs_size for an unsized non-look, then works after mark-look", async () => {
+  it("takes an item with no size as it is", async () => {
     const item = await createItem();
-    const bad = await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
-    expect(bad.status).toBe(409);
-    expect(await bad.json()).toMatchObject({ error: "needs_size" });
-
-    await api("POST", `/items/${item.id}/mark-look`, undefined, await as(OWNER));
-    const ok = await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
-    expect(ok.status).toBe(200);
-    const body = (await ok.json()) as PromoteResponse;
-    expect(body.item.state).toBe("now");
+    const res = await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as PromoteResponse;
+    expect(body.item).toMatchObject({ state: "now", size: null });
     expect(body.item.promoted_at).not.toBeNull();
     expect(body.now.map((i) => i.id)).toContain(item.id);
   });
@@ -160,7 +157,6 @@ describe("complete", () => {
     const events = await eventsFor(item.id);
     const completed = events.find((e) => e.type === "completed");
     expect(completed?.payload.spawned).toEqual([spawned?.id]);
-    expect(completed?.payload.minutes_in_now).toBe(0);
   });
 
   it("completes with multiple spawns, linking and eventing all of them", async () => {
@@ -170,11 +166,7 @@ describe("complete", () => {
       `/items/${item.id}/complete`,
       {
         found: "three things needed doing",
-        spawn: [
-          { title: "one", size: "15m" },
-          { title: "two", size: "1h" },
-          { title: "three", size: "half_day" },
-        ],
+        spawn: [{ title: "one" }, { title: "two", size: "1h" }, { title: "three", size: null }],
       },
       await as(OWNER),
     );
@@ -183,6 +175,7 @@ describe("complete", () => {
     expect(body.spawned).toHaveLength(3);
     const titles = body.spawned?.map((s) => s.title).sort();
     expect(titles).toEqual(["one", "three", "two"]);
+    expect(body.spawned?.map((s) => s.size)).toEqual([null, "1h", null]);
     for (const spawned of body.spawned ?? []) {
       expect(spawned.spawned_from).toBe(item.id);
       expect(spawned.state).toBe("backlog");
@@ -216,6 +209,16 @@ describe("complete", () => {
     expect(typeof completed?.payload.minutes_in_now).toBe("number");
   });
 
+  it("records no time in Now for something finished from the backlog, even after a stay", async () => {
+    const headers = await as(OWNER);
+    const item = await createItem();
+    await api("POST", `/items/${item.id}/promote`, undefined, headers);
+    await api("POST", `/items/${item.id}/demote`, { reason: "not_today" }, headers);
+    await api("POST", `/items/${item.id}/complete`, {}, headers);
+    const completed = (await eventsFor(item.id)).find((e) => e.type === "completed");
+    expect(completed?.payload).not.toHaveProperty("minutes_in_now");
+  });
+
   it("409 invalid_transition once done", async () => {
     const item = await createItem();
     await api("POST", `/items/${item.id}/complete`, {}, await as(OWNER));
@@ -223,53 +226,41 @@ describe("complete", () => {
     expect(res.status).toBe(409);
   });
 
-  it("repeat creates a backlog copy due after_days out, with a created{source:'repeat'} event", async () => {
-    const item = await createItem({ size: "1h", note: "the note" });
-    await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
-
-    const expected = new Date();
-    expected.setUTCDate(expected.getUTCDate() + 7);
-    const expectedDueAt = expected.toISOString().slice(0, 10);
-
+  it("repeat puts a copy away until its day, with no deadline", async () => {
+    const item = await createItem({ size: "1h", note: "the note", due_at: "2026-09-10" });
     const res = await api(
       "POST",
       `/items/${item.id}/complete`,
-      { repeat: { after_days: 7 } },
+      { repeat: { after_days: 7, time_zone: "Pacific/Kiritimati" } },
       await as(OWNER),
     );
     expect(res.status).toBe(200);
-    const body = (await res.json()) as CompleteResponse;
-    const repeated = body.repeated;
-    expect(repeated).toBeDefined();
-    expect(repeated?.title).toBe(item.title);
-    expect(repeated?.note).toBe(item.note);
-    expect(repeated?.spawned_from).toBe(item.id);
-    expect(repeated?.state).toBe("backlog");
-    expect(repeated?.due_at).toBe(expectedDueAt);
+    const { repeated } = (await res.json()) as CompleteResponse;
+    const expected = localDateAfter(Date.now(), 7, "Pacific/Kiritimati");
+    expect(repeated).toMatchObject({
+      title: item.title,
+      note: item.note,
+      size: "1h",
+      spawned_from: item.id,
+      state: "backlog",
+      due_at: null,
+      resurface: { date: expected, time_zone: "Pacific/Kiritimati" },
+    });
 
     const events = await eventsFor(repeated?.id as string);
-    const created = events.find((e) => e.type === "created");
-    expect(created?.payload).toMatchObject({ source: "repeat", due_at: expectedDueAt });
+    expect(events.map((e) => e.type).sort()).toEqual(["created", "resurface_scheduled"]);
+    expect(events.find((e) => e.type === "created")?.payload).toEqual({ source: "repeat" });
   });
 
-  it("rejects an out-of-range repeat.after_days", async () => {
+  it.each([
+    { after_days: 0, time_zone: "UTC" },
+    { after_days: 400, time_zone: "UTC" },
+    { after_days: 1 },
+    { after_days: 1, time_zone: "Not/AZone" },
+  ])("rejects a repeat it cannot place on a calendar %#", async (repeat) => {
     const item = await createItem();
-    const res = await api(
-      "POST",
-      `/items/${item.id}/complete`,
-      { repeat: { after_days: 0 } },
-      await as(OWNER),
-    );
+    const res = await api("POST", `/items/${item.id}/complete`, { repeat }, await as(OWNER));
     expect(res.status).toBe(400);
-
-    const item2 = await createItem();
-    const res2 = await api(
-      "POST",
-      `/items/${item2.id}/complete`,
-      { repeat: { after_days: 400 } },
-      await as(OWNER),
-    );
-    expect(res2.status).toBe(400);
   });
 
   it("both spawned and repeated can be present together", async () => {
@@ -280,7 +271,7 @@ describe("complete", () => {
       {
         found: "found it",
         spawn: { title: "follow up", size: "15m" },
-        repeat: { after_days: 1 },
+        repeat: { after_days: 1, time_zone: "America/Chicago" },
       },
       await as(OWNER),
     );
@@ -291,35 +282,40 @@ describe("complete", () => {
   });
 });
 
-describe("keep", () => {
-  it("writes a reviewed event on a backlog item, changing nothing else", async () => {
+describe("the focus pin", () => {
+  const pinned = async () => {
+    const res = await api("GET", "/me", undefined, await as(OWNER));
+    return ((await res.json()) as Me).prefs.focus_item;
+  };
+  const pin = async (id: string) =>
+    api("PATCH", "/me", { prefs: { focus_item: id } }, await as(OWNER));
+  const inNow = async () => {
     const item = await createItem();
-    const res = await api("POST", `/items/${item.id}/keep`, undefined, await as(OWNER));
-    expect(res.status).toBe(200);
-    const updated = (await res.json()) as Item;
-    expect(updated.state).toBe("backlog");
-    expect(updated.title).toBe(item.title);
-
-    const events = await eventsFor(item.id);
-    expect(events[0]).toMatchObject({ type: "reviewed", payload: { state: "backlog" } });
-  });
-
-  it("writes a reviewed event on a now item, recording its state", async () => {
-    const item = await createItem({ size: "15m" });
     await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
-    const res = await api("POST", `/items/${item.id}/keep`, undefined, await as(OWNER));
-    expect(res.status).toBe(200);
+    return item;
+  };
 
-    const events = await eventsFor(item.id);
-    expect(events[0]).toMatchObject({ type: "reviewed", payload: { state: "now" } });
+  it.each([
+    ["complete", {}],
+    ["demote", { reason: "not_today" }],
+    ["drop", {}],
+  ])("clears when its item leaves Now by %s, and only then", async (action, body) => {
+    const other = await inNow();
+    const item = await inNow();
+    await pin(item.id);
+    await api("POST", `/items/${other.id}/${action}`, body, await as(OWNER));
+    expect(await pinned()).toBe(item.id);
+    await api("POST", `/items/${item.id}/${action}`, body, await as(OWNER));
+    expect(await pinned()).toBeUndefined();
   });
 
-  it("409 invalid_transition once done or dropped", async () => {
-    const item = await createItem();
-    await api("POST", `/items/${item.id}/complete`, {}, await as(OWNER));
-    const res = await api("POST", `/items/${item.id}/keep`, undefined, await as(OWNER));
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ error: "invalid_transition" });
+  it("clears when its item is swapped out", async () => {
+    await api("PATCH", "/me", { now_cap: 1 }, await as(OWNER));
+    const item = await inNow();
+    await pin(item.id);
+    const next = await createItem();
+    await api("POST", `/items/${next.id}/promote`, { swap_out: item.id }, await as(OWNER));
+    expect(await pinned()).toBeUndefined();
   });
 });
 

@@ -24,8 +24,6 @@ function pick(title: string, overrides: Partial<Item> = {}): Item {
     updated_at: ago(6 * DAY),
     promoted_at: ago(6 * DAY),
     completed_at: null,
-    touched_at: ago(6 * DAY),
-    stale: true,
     started_at: null,
     ...overrides,
   };
@@ -42,10 +40,7 @@ async function visit(page: Page, now: Item[], focus?: Item) {
   const unexpected: string[] = [];
   page.on("request", (req) => {
     const url = new URL(req.url());
-    if (
-      url.pathname.startsWith("/api/") &&
-      (req.method() !== "GET" || url.pathname.includes("/review/"))
-    ) {
+    if (url.pathname.startsWith("/api/") && req.method() !== "GET") {
       unexpected.push(`${req.method()} ${url.pathname}`);
     }
   });
@@ -61,15 +56,13 @@ async function visit(page: Page, now: Item[], focus?: Item) {
   await expect(page.getByRole("button", { name: "Capture", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Now settings" })).toBeVisible();
   await expect(page.locator(".screen-header")).not.toContainText(/\d+\s*(\/|of)\s*\d+/);
-  await expect(page.locator('a[href^="/review"]')).toHaveCount(1);
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveCount(5);
   return unexpected;
 }
 
 const due = new Date(Date.now() + 3 * DAY).toISOString();
 
-test("an empty Now says Nothing picked and offers no review entries or prompts", async ({
-  page,
-}) => {
+test("an empty Now says Nothing picked and prompts for nothing", async ({ page }) => {
   const requests = await visit(page, []);
   await expect(page.getByText("Nothing picked.", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "I chose to work on" })).toHaveCount(0);
@@ -83,7 +76,7 @@ test("an empty Now says Nothing picked and offers no review entries or prompts",
 test("the picker shows unseen choices before repeating and leaves no trace", async ({ page }) => {
   await page.clock.install();
   const items = Array.from({ length: 7 }, (_, i) =>
-    pick(`Option ${i}`, { state: "backlog", note: `Note ${i}`, intent: i < 4 ? "idea" : "task" }),
+    pick(`Option ${i}`, { state: "backlog", note: `Note ${i}` }),
   );
   let reads = 0;
   await page.route("**/api/v1/items?view=backlog*", (route) => {
@@ -126,8 +119,8 @@ test("a situation narrows every shuffle without rechecking or recording activity
   page,
 }) => {
   await page.clock.install();
-  const matches = ["Read a story", "Email Sam", "Play chess", "Buy tickets"].map((title, i) =>
-    pick(title, { state: "backlog", intent: i % 2 ? "idea" : "task" }),
+  const matches = ["Read a story", "Email Sam", "Play chess", "Buy tickets"].map((title) =>
+    pick(title, { state: "backlog" }),
   );
   const items = [...matches, pick("Mow the lawn", { state: "backlog" })];
   await page.route("**/api/v1/items?view=backlog*", (route) => route.fulfill({ json: { items } }));
@@ -199,33 +192,35 @@ test("a failed check can retry and an empty match never offers an unrelated pick
   await expect(page.getByRole("img", { name: "Salem and Arya" })).toHaveCount(0);
 });
 
-test("a filtered backlog still offers both kinds, and canceling size keeps the choices", async ({
+test("Pick leaves out what is put away, and offers the rest whatever its size", async ({
   page,
 }) => {
-  const idea = pick("Visit the museum", { state: "backlog", intent: "idea", size: null });
-  const task = pick("Return books", { state: "backlog", due_at: due });
+  const museum = pick("Visit the museum", { state: "backlog", size: null });
+  const books = pick("Return books", { state: "backlog", due_at: due });
+  const later = pick("Fix the hose pipe", {
+    state: "backlog",
+    resurface: { date: "2099-04-09", time_zone: "UTC", resurface_at: "2099-04-09T00:00:00.000Z" },
+  });
   await page.route("**/api/v1/items?view=backlog*", (route) =>
-    route.fulfill({ json: { items: [idea, task] } }),
+    route.fulfill({ json: { items: [museum, books, later] } }),
   );
   const requests = await visit(page, []);
   await page.getByRole("link", { name: "Backlog" }).click();
-  const tasks = page.getByRole("button", { name: "Tasks", exact: true });
-  await tasks.click();
-  await expect(page.getByRole("link", { name: task.title })).toBeVisible();
-  await expect(page.getByRole("link", { name: idea.title })).toHaveCount(0);
+  await expect(page.locator(".item-card", { hasText: later.title })).toContainText(/Back .*2099/);
   await page.getByRole("link", { name: "Help me pick something" }).click();
   await expect(page.getByRole("listitem")).toHaveCount(2);
   await expect(page.getByRole("button", { name: /Return books/ })).toContainText("Due");
   await expect(page.getByText(/Show me others|Shuffle again/)).toHaveCount(0);
   await page.getByRole("button", { name: /Visit the museum/ }).click();
-  await page.getByRole("button", { name: "Add to Now" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByRole("button", { name: /Visit the museum/ })).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
+  await expect(page.getByRole("button", { name: "Do this now" })).toBeVisible();
   await page.getByRole("button", { name: "Never mind" }).click();
-  await expect(tasks).toHaveAttribute("aria-pressed", "true");
+  expect(requests).toEqual([]);
+});
+
+test("opening the app with a pin whose item is gone changes no settings", async ({ page }) => {
+  const requests = await visit(page, [pick("Still here")], pick("Finished elsewhere"));
+  await expect(page.getByRole("heading", { name: "I chose to work on" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Doing" })).toHaveCount(0);
   expect(requests).toEqual([]);
 });
 
@@ -278,9 +273,7 @@ test("a failed picker load is not an empty backlog", async ({ page }) => {
   await expect(page).toHaveURL("/");
 });
 
-test("a stale half-day pick shows the deadline on Now and check-in status in detail", async ({
-  page,
-}) => {
+test("an old half-day pick shows its size and deadline on Now, not its age", async ({ page }) => {
   const task = pick("Replace shelf", { size: "half_day", due_at: due });
   const requests = await visit(page, [task]);
   await expect(page.getByRole("heading", { name: "I chose to work on", level: 2 })).toBeVisible();
@@ -289,21 +282,10 @@ test("a stale half-day pick shows the deadline on Now and check-in status in det
   await expect(card.locator(".badge-due")).toHaveText(/^Due \S+/);
   await expect(card.getByRole("button", { name: "Work on this" })).toBeVisible();
   await expectNoAgeOrStale(card);
-
-  await page.route(`**/api/v1/items/${task.id}`, (route) =>
-    route.fulfill({
-      json: { ...task, stale: undefined, touched_at: undefined, started_at: undefined, events: [] },
-    }),
-  );
-  await card.getByRole("link", { name: task.title }).click();
-  await expect(page.getByText("Ready for a check-in", { exact: true })).toBeVisible();
-  await expect(page.locator(".detail-summary")).toContainText("Last activity");
   expect(requests).toEqual([]);
 });
 
-test("a stale Look keeps its 15-minute rule and Start button, without check-in text", async ({
-  page,
-}) => {
+test("an old Look keeps its 15-minute rule and Start button, without its age", async ({ page }) => {
   const requests = await visit(page, [pick("Compare samples", { is_look: true, size: "15m" })]);
   const card = page.locator(".item-card");
   await expect(card.locator(".badge-look")).toHaveText("Look");
@@ -322,8 +304,6 @@ test("an active Look stays first with a live countdown and collapses the rest", 
     is_look: true,
     size: "15m",
     started_at: started,
-    touched_at: started,
-    stale: false,
   });
   const other = pick("Other pick", { size: "half_day", due_at: due });
   const requests = await visit(page, [other, look], look);
@@ -391,27 +371,6 @@ test("a full Now hides capacity at home and shows it in the swap dialog", async 
   expect(requests).toEqual([`POST /api/v1/items/${candidate.id}/promote`]);
 });
 
-test("the Review tab keeps age and activity in Check-ins", async ({ page }) => {
-  const stale = pick("Check fixture");
-  await page.route("**/api/v1/review/next?**", (route) =>
-    route.fulfill({ json: { mode: "aging", item: stale, remaining: 1 } }),
-  );
-  const requests = await visit(page, [stale]);
-  await expect(page.getByRole("link", { name: stale.title })).toBeVisible();
-  expect(requests).toEqual([]);
-  await page.getByRole("link", { name: "Review", exact: true }).click();
-  await expect(page).toHaveURL(/\/review$/);
-  await expect(page.getByRole("link", { name: "Check-ins" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  // Deliberate review is where age and last activity belong.
-  await expect(page.getByRole("heading", { name: stale.title, level: 2 })).toBeVisible();
-  await expect(page.locator(".review-meta")).toContainText("In Now for");
-  await expect(page.locator(".review-meta")).toContainText("Last activity");
-  await expect(page.getByRole("link", { name: "Recent captures" })).toBeVisible();
-});
-
 test("a failed load cannot look like an empty Now", async ({ page }) => {
   let failed = false;
   await page.route("**/api/v1/items?view=now", (route) => {
@@ -436,8 +395,8 @@ test("a failed load cannot look like an empty Now", async ({ page }) => {
   await expect(page.getByText("Nothing picked.")).toBeVisible();
 });
 
-const attention = "**/api/v1/attention";
-const noDue = "No Tasks due in the next 24 hours or overdue.";
+const attention = "**/api/v1/attention?**";
+const noDue = "Nothing due in the next 24 hours or overdue.";
 
 function dates(overrides: Partial<AttentionResponse> = {}): AttentionResponse {
   return { as_of: new Date().toISOString(), due: [], returning: [], ...overrides };
@@ -449,11 +408,9 @@ test("dates preview two per group and expand without deciding anything", async (
     title: `Deadline ${n}`,
     due_at: ago((4 - n) * DAY),
   }));
-  const returning = [1, 2, 3].map((n) => ({
-    id: `return-${n}`,
-    title: `Return ${n}`,
-    resurface_at: ago((4 - n) * DAY),
-  }));
+  const returning = [1, 2, 3].map((n) =>
+    pick(`Return ${n}`, { id: `return-${n}`, state: "backlog" }),
+  );
   await page.route(attention, (route) => route.fulfill({ json: dates({ due, returning }) }));
   const requests = await visit(page, []);
   const panel = page.getByRole("region", { name: "Dates" });
@@ -477,11 +434,11 @@ test("dates preview two per group and expand without deciding anything", async (
 test("Focus keeps dates compact and still exposes requested returns when nothing is due", async ({
   page,
 }) => {
-  const work = pick("Current work", { started_at: ago(60_000), stale: false });
+  const work = pick("Current work", { started_at: ago(60_000) });
   await page.route(attention, (route) =>
     route.fulfill({
       json: dates({
-        returning: [{ id: "back", title: "Choose a sample", resurface_at: ago(DAY) }],
+        returning: [pick("Choose a sample", { state: "backlog" })],
       }),
     }),
   );

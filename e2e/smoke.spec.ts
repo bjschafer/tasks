@@ -9,7 +9,7 @@ import { expect, test } from "@playwright/test";
 const SCREENS = [
   { path: "/", heading: "Now" },
   { path: "/backlog", heading: "Backlog" },
-  { path: "/review", heading: "Review" },
+  { path: "/pick", heading: "What sounds good?" },
   { path: "/add", heading: "Quick add" },
   { path: "/done", heading: "Done" },
   { path: "/help", heading: "How this works" },
@@ -35,8 +35,8 @@ test.describe("app shell", () => {
     await expect(page).toHaveURL("/backlog");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Backlog");
 
-    await page.getByRole("link", { name: "Review", exact: true }).click();
-    await expect(page).toHaveURL("/review");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
+    await page.getByRole("link", { name: "Done", exact: true }).click();
+    await expect(page).toHaveURL("/done");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Done");
   });
 });

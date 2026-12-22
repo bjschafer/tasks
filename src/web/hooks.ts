@@ -1,7 +1,7 @@
 import type { DependencyList } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ApiError, AttentionResponse, Item, Size } from "../shared/api";
-import { ApiRequestError, getAttention, patchItem, promoteItem } from "./api";
+import type { AttentionResponse } from "../shared/api";
+import { getAttention } from "./api";
 
 interface PollingResult<T> {
   data: T | null;
@@ -79,9 +79,12 @@ export function usePolling<T>(fetcher: () => Promise<T>, deps: DependencyList): 
   return { data, loading, error, refetch: run };
 }
 
+/** `checking` marks rows kept on screen while a refresh is still under way. */
+export type Dates = (AttentionResponse & { checking?: boolean }) | "checking" | "failed";
+
 // Unlike a list, an old empty result is unsafe to display during a refresh.
 export function useAttention() {
-  const [dates, setDates] = useState<AttentionResponse | "checking" | "failed">("checking");
+  const [dates, setDates] = useState<Dates>("checking");
   const pending = useRef<AbortController | null>(null);
   const refresh = useCallback(() => {
     pending.current?.abort();
@@ -92,7 +95,9 @@ export function useAttention() {
     const controller = new AbortController();
     pending.current = controller;
     setDates((previous) =>
-      typeof previous === "object" && previous.due.length ? previous : "checking",
+      typeof previous === "object" && (previous.due.length || previous.returning.length)
+        ? { ...previous, checking: true }
+        : "checking",
     );
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
     getAttention(signal).then(
@@ -139,89 +144,4 @@ export function useMediaQuery(query: string): boolean {
   }, [query]);
 
   return matches;
-}
-
-interface PromoteFlowState {
-  sizeTarget: Item | null;
-  swapTarget: { item: Item; error: ApiError } | null;
-}
-
-/**
- * Collect a size for unsized non-looks, then promote. On now_full,
- * show the swap dialog and retry with swap_out. The frontend never blocks the
- * promote call itself, only collects the input the API needs.
- */
-export function usePromoteFlow(reportError: (err: unknown) => void, onDone: () => void) {
-  const [state, setState] = useState<PromoteFlowState>({ sizeTarget: null, swapTarget: null });
-  const [pending, setPending] = useState(false);
-
-  const attemptPromote = useCallback(
-    async (item: Item, swapOut?: string) => {
-      const body = swapOut ? { swap_out: swapOut } : {};
-      setPending(true);
-      setState({ sizeTarget: null, swapTarget: null });
-      try {
-        await promoteItem(item.id, body);
-        onDone();
-      } catch (err) {
-        if (err instanceof ApiRequestError && err.code === "now_full") {
-          setState({ sizeTarget: null, swapTarget: { item, error: err.body } });
-          return;
-        }
-        reportError(err);
-      } finally {
-        setPending(false);
-      }
-    },
-    [onDone, reportError],
-  );
-
-  const start = useCallback(
-    (item: Item) => {
-      if (item.size === null && !item.is_look) {
-        setState({ sizeTarget: item, swapTarget: null });
-        return;
-      }
-      void attemptPromote(item);
-    },
-    [attemptPromote],
-  );
-
-  const chooseSize = useCallback(
-    async (size: Size) => {
-      const item = state.sizeTarget;
-      if (!item) return;
-      setPending(true);
-      setState({ sizeTarget: null, swapTarget: null });
-      try {
-        const updated = await patchItem(item.id, { size });
-        await attemptPromote(updated);
-      } catch (err) {
-        reportError(err);
-        setPending(false);
-      }
-    },
-    [state.sizeTarget, attemptPromote, reportError],
-  );
-
-  const chooseSwap = useCallback(
-    (swapOutId: string) => {
-      const target = state.swapTarget;
-      if (!target) return;
-      void attemptPromote(target.item, swapOutId);
-    },
-    [state.swapTarget, attemptPromote],
-  );
-
-  const cancel = useCallback(() => setState({ sizeTarget: null, swapTarget: null }), []);
-
-  return {
-    pending,
-    sizeTarget: state.sizeTarget,
-    swapTarget: state.swapTarget,
-    start,
-    chooseSize,
-    chooseSwap,
-    cancel,
-  };
 }

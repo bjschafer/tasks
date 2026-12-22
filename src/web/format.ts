@@ -2,7 +2,7 @@
  * Human-readable labels for the enums in src/shared/api.ts, plus small
  * date/time helpers. Kept dependency-free (no date library).
  */
-import type { DemoteReason, ErrorCode, ItemEvent, Size } from "../shared/api";
+import type { DemoteReason, ErrorCode, Item, ItemEvent, Size } from "../shared/api";
 
 const SIZE_LABELS: Record<Size, string> = {
   "15m": "15 minutes",
@@ -37,45 +37,21 @@ const TIME_UNITS: [number, string][] = [
   [Number.POSITIVE_INFINITY, "year"],
 ];
 
-/** Shared by relativeTime and timeSince: how many of which unit an absolute second count is. */
-function durationParts(absSec: number): { rounded: number; unit: string } {
-  let value = absSec;
-  let unit = "second";
-  for (const [size, name] of TIME_UNITS) {
-    if (value < size) {
-      unit = name;
-      break;
-    }
-    value = Math.floor(value / size);
-    unit = name;
-  }
-  return { rounded: Math.max(1, Math.floor(value)), unit };
-}
-
 /** Coarse relative time ("3 minutes ago", "5 days ago"). Good enough for a task list. */
 export function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return iso;
   const diffSec = Math.round((Date.now() - then) / 1000);
-  const future = diffSec < 0;
-  const { rounded, unit } = durationParts(Math.abs(diffSec));
+  let value = Math.abs(diffSec);
+  let unit = "second";
+  for (const [size, name] of TIME_UNITS) {
+    unit = name;
+    if (value < size) break;
+    value = Math.floor(value / size);
+  }
+  const rounded = Math.max(1, Math.floor(value));
   const plural = rounded === 1 ? unit : `${unit}s`;
-  return future ? `in ${rounded} ${plural}` : `${rounded} ${plural} ago`;
-}
-
-/**
- * Bare duration, no "ago": "under a minute", "12 minutes", "5 hours", "3 days",
- * "2 weeks". Same unit ladder as relativeTime, for sentences that supply
- * their own frame ("In Now for 3 days").
- */
-export function timeSince(iso: string, now = Date.now()): string {
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return iso;
-  const diffSec = Math.round((now - then) / 1000);
-  if (diffSec < 60) return "under a minute";
-  const { rounded, unit } = durationParts(diffSec);
-  const plural = rounded === 1 ? unit : `${unit}s`;
-  return `${rounded} ${plural}`;
+  return diffSec < 0 ? `in ${rounded} ${plural}` : `${rounded} ${plural} ago`;
 }
 
 /** "m:ss" countdown, clamped at 0:00. For the look timer. */
@@ -137,14 +113,27 @@ export function dueLabel(dueAt: string): { text: string; overdue: boolean; soon:
   return { text, overdue: days < 0, soon: days >= 0 && days <= 1 };
 }
 
-export function ageDays(iso: string): number {
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return 0;
-  return Math.max(0, Math.floor((Date.now() - then) / 86_400_000));
+/** The zone every calendar day the user picks or reads is meant in. */
+export function localTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+/** Put away by Bring back until a day that has not arrived yet. */
+export function isPutAway(item: Item): boolean {
+  return !!item.resurface && Date.parse(item.resurface.resurface_at) > Date.now();
+}
+
+/** "9 Apr", or "9 Apr 2028" once the year needs saying. */
+export function shortDate(date: string): string {
+  const day = new Date(`${date}T00:00:00`);
+  return day.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: day.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+  });
 }
 
 const ERROR_MESSAGES: Record<ErrorCode, string> = {
-  needs_size: "This item needs a size before it can go to Now.",
   needs_reason: "Pick a reason to continue.",
   needs_found: "Say what you found before completing a look.",
   now_full: "Now is full.",

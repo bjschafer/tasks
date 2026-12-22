@@ -6,17 +6,17 @@ export interface DraftRow {
   id: string;
   include: boolean;
   title: string;
-  size: Size;
+  size: Size | null;
   note: string;
 }
 
-/** A new row, included by default. AI-drafted rows come with size null; default to '15m'. */
+/** A new row, included by default. */
 export function draftRow(partial: Partial<Omit<DraftRow, "id">> = {}): DraftRow {
   return {
     id: crypto.randomUUID(),
     include: true,
     title: "",
-    size: "15m",
+    size: null,
     note: "",
     ...partial,
   };
@@ -60,9 +60,11 @@ export function DraftList({ rows, onChange }: Props) {
               onChange={(e) => update(row.id, { title: e.target.value })}
             />
             <select
-              value={row.size}
-              onChange={(e) => update(row.id, { size: e.target.value as Size })}
+              aria-label="Size"
+              value={row.size ?? ""}
+              onChange={(e) => update(row.id, { size: (e.target.value || null) as Size | null })}
             >
+              <option value="">No size</option>
               {SIZES.map((s) => (
                 <option key={s} value={s}>
                   {sizeLabel(s)}

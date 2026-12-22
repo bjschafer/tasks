@@ -3,25 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import type { DemoteReason, ItemDetailResponse, ItemState, Size } from "../../shared/api";
 import { SIZES } from "../../shared/api";
 import { useApp } from "../App";
-import {
-  cancelResurface,
-  demoteItem,
-  dropItem,
-  getItem,
-  getItems,
-  patchItem,
-  restoreItem,
-  scheduleResurface,
-} from "../api";
-import { CompleteDialog } from "../components/CompleteDialog";
-import { DropDialog } from "../components/DropDialog";
+import { demoteItem, getItem, patchItem, restoreItem } from "../api";
+import { useItemActions } from "../components/ItemActions";
 import { ReasonPicker } from "../components/ReasonPicker";
-import { ResurfaceDialog } from "../components/ResurfaceDialog";
-import { SizePicker } from "../components/SizePicker";
 import { SplitDialog } from "../components/SplitDialog";
-import { SwapDialog } from "../components/SwapDialog";
 import { describeEvent, relativeTime, sizeLabel } from "../format";
-import { usePromoteFlow } from "../hooks";
 import { Link, useRouter } from "../router";
 
 interface Props {
@@ -69,14 +55,11 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
   const [hasTime, setHasTime] = useState(false);
   const [saving, setSaving] = useState(false);
   const [splitting, setSplitting] = useState(false);
-  const [completing, setCompleting] = useState(false);
   const [demoting, setDemoting] = useState(false);
-  const [dropping, setDropping] = useState(false);
-  const [resurfacing, setResurfacing] = useState(false);
 
   const load = useCallback(() => {
     getItem(id)
-      .then(async (d) => {
+      .then((d) => {
         setDetail(d);
         setTitle(d.title);
         setNote(d.note);
@@ -85,16 +68,6 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
         setDueDate(split.date);
         setDueTime(split.time);
         setHasTime(split.hasTime);
-
-        // Only the Now view carries the server's check-in status.
-        if (d.state !== "now") return;
-        const { items } = await getItems({ view: "now" });
-        const item = items.find((i) => i.id === d.id);
-        if (item?.stale) {
-          setDetail((current) =>
-            current === d ? { ...d, stale: true, touched_at: item.touched_at } : current,
-          );
-        }
       })
       .catch((err: unknown) => reportError(err));
   }, [id, reportError]);
@@ -122,9 +95,9 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
     e.preventDefault();
     if (!detail) return;
     setSaving(true);
-    let due_at: string | null | undefined;
+    let due_at: string | null;
     if (!dueDate) {
-      due_at = detail.intent === "idea" ? undefined : null;
+      due_at = null;
     } else if (hasTime && dueTime) {
       due_at = new Date(`${dueDate}T${dueTime}`).toISOString();
     } else {
@@ -155,22 +128,15 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
     refreshMe();
   };
 
-  const promote = usePromoteFlow(reportError, afterTransition);
+  const actions = useItemActions((item, change) => {
+    if (change === "completed" && item.state === "backlog" && onSaved) onSaved();
+    else load();
+  });
 
   const handleDemote = async (reason: DemoteReason) => {
     setDemoting(false);
     try {
       await demoteItem(id, { reason });
-      afterTransition();
-    } catch (err) {
-      reportError(err);
-    }
-  };
-
-  const handleDrop = async (reason: string | undefined) => {
-    setDropping(false);
-    try {
-      await dropItem(id, { reason });
       afterTransition();
     } catch (err) {
       reportError(err);
@@ -186,19 +152,6 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
     }
   };
 
-  const handleConvert = async () => {
-    if (!detail) return;
-    setSaving(true);
-    try {
-      await patchItem(id, { intent: detail.intent === "idea" ? "task" : "idea" });
-      load();
-    } catch (err) {
-      reportError(err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   if (!detail) {
     return (
       <div className="screen">
@@ -206,8 +159,6 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
       </div>
     );
   }
-
-  const isIdea = detail.intent === "idea";
 
   return (
     <div className="screen">
@@ -220,16 +171,8 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
       <dl className="detail-summary">
         <div>
           <dt>State</dt>
-          <dd>
-            {isIdea && detail.state === "backlog" ? "Idea in Backlog" : STATE_LABELS[detail.state]}
-          </dd>
+          <dd>{STATE_LABELS[detail.state]}</dd>
         </div>
-        {detail.stale && (
-          <div className="wide">
-            <dt>Ready for a check-in</dt>
-            <dd>Last activity {relativeTime(detail.touched_at ?? detail.updated_at)}</dd>
-          </div>
-        )}
         {detail.is_look && (
           <div className="wide">
             <dt>Type</dt>
@@ -266,7 +209,11 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
       {(detail.state === "backlog" || detail.state === "now") && (
         <div className="detail-actions">
           {detail.state === "backlog" && (
-            <button type="button" onClick={() => promote.start(detail)}>
+            <button
+              type="button"
+              disabled={actions.pending}
+              onClick={() => actions.addToNow(detail)}
+            >
               Add to Now
             </button>
           )}
@@ -274,12 +221,12 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
             type="button"
             className={detail.state === "backlog" ? "secondary" : undefined}
             disabled={saving || dirty}
-            onClick={() => setCompleting(true)}
+            onClick={() => actions.complete(detail)}
           >
             Complete
           </button>
           {detail.state === "backlog" ? (
-            <button type="button" className="secondary" onClick={() => setResurfacing(true)}>
+            <button type="button" className="secondary" onClick={() => actions.bringBack(detail)}>
               {detail.resurface ? "Reschedule" : "Bring back…"}
             </button>
           ) : (
@@ -290,9 +237,10 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
           <button type="button" className="secondary" onClick={() => setSplitting(true)}>
             Split
           </button>
-          <button type="button" className="danger" onClick={() => setDropping(true)}>
+          <button type="button" className="danger" onClick={() => actions.drop(detail)}>
             Drop
           </button>
+          {dirty && <p className="picker-hint">Save your edits before completing.</p>}
         </div>
       )}
       {detail.state === "dropped" && (
@@ -300,25 +248,6 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
           <button type="button" onClick={() => void handleRestore()}>
             Restore to backlog
           </button>
-        </div>
-      )}
-      {detail.state === "backlog" && (
-        <div className="detail-actions">
-          <button
-            type="button"
-            className="secondary"
-            disabled={saving || dirty}
-            onClick={() => void handleConvert()}
-          >
-            {isIdea ? "Make it a task" : "Keep as an idea"}
-          </button>
-          <p className="picker-hint">
-            {dirty
-              ? "Save your edits first."
-              : isIdea
-                ? "Only Bring back puts an idea in Review. Make it a task to set a due date, or add it to Now to convert it automatically."
-                : "Ideas skip automatic check-ins. Bring back still works."}
-          </p>
         </div>
       )}
       <form className="detail-form" onSubmit={handleSave}>
@@ -345,29 +274,27 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
             ))}
           </select>
         </label>
-        {!isIdea && (
-          <fieldset className="due-fields">
-            <legend>Due date</legend>
+        <fieldset className="due-fields">
+          <legend>Due date</legend>
+          <label>
+            Date
+            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={hasTime}
+              onChange={(e) => setHasTime(e.target.checked)}
+            />
+            Add a time
+          </label>
+          {hasTime && (
             <label>
-              Date
-              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              Time
+              <input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
             </label>
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={hasTime}
-                onChange={(e) => setHasTime(e.target.checked)}
-              />
-              Add a time
-            </label>
-            {hasTime && (
-              <label>
-                Time
-                <input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
-              </label>
-            )}
-          </fieldset>
-        )}
+          )}
+        </fieldset>
         <div className="dialog-actions">
           <button type="submit" disabled={saving}>
             Save
@@ -387,60 +314,12 @@ export function ItemDetail({ id, onDirtyChange, onSaved }: Props) {
             ))}
         </ul>
       </section>
-      <SizePicker
-        open={promote.sizeTarget !== null}
-        item={promote.sizeTarget}
-        onSelect={promote.chooseSize}
-        onClose={promote.cancel}
-        title="Pick a size to add to Now"
-      />
-      <SwapDialog
-        error={promote.swapTarget?.error ?? null}
-        onSelect={promote.chooseSwap}
-        onClose={promote.cancel}
-      />
-      <CompleteDialog
-        item={completing ? detail : null}
-        onDone={detail.state === "backlog" && onSaved ? onSaved : afterTransition}
-        onClose={() => setCompleting(false)}
-        onError={reportError}
-      />
+      {actions.dialogs}
       <ReasonPicker
         open={demoting}
         item={detail}
         onSelect={handleDemote}
         onClose={() => setDemoting(false)}
-      />
-      <DropDialog
-        item={dropping ? detail : null}
-        onSubmit={handleDrop}
-        onClose={() => setDropping(false)}
-      />
-      <ResurfaceDialog
-        item={resurfacing ? detail : null}
-        onSubmit={async (date, timeZone) => {
-          try {
-            await scheduleResurface(id, { date, time_zone: timeZone });
-            setResurfacing(false);
-            load();
-            return true;
-          } catch (err) {
-            reportError(err);
-            return false;
-          }
-        }}
-        onCancelSchedule={async () => {
-          try {
-            await cancelResurface(id);
-            setResurfacing(false);
-            load();
-            return true;
-          } catch (err) {
-            reportError(err);
-            return false;
-          }
-        }}
-        onClose={() => setResurfacing(false)}
       />
       <SplitDialog
         item={splitting ? detail : null}

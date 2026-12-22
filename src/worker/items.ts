@@ -3,13 +3,11 @@ import {
   type CreateItemBody,
   type CreateSource,
   type Item,
-  type ItemIntent,
   type PatchItemBody,
 } from "../shared/api";
 import {
   type AppContext,
   type ItemRow,
-  CURRENT_INTENT,
   eventInsert,
   getItemRow,
   mapEvent,
@@ -18,10 +16,10 @@ import {
   requireItemRow,
   requiredParam,
 } from "./db";
-import { ApiError, badRequest, invalidTransition, notFound } from "./errors";
+import { ApiError, badRequest, notFound } from "./errors";
 import { newId } from "./ids";
-import { attachNowMeta, staleDaysFor } from "./now-meta";
-import { attachActiveResurface } from "./resurfacing";
+import { attachStartedAt } from "./now-meta";
+import { activeResurfacesForBacklog, attachActiveResurface } from "./resurfacing";
 
 const CREATE_SOURCES: readonly CreateSource[] = ["web", "shortcut", "share"];
 const IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -31,19 +29,10 @@ function isValidSize(v: unknown): v is Item["size"] {
 }
 
 function isValidDueAt(v: string): boolean {
-  return !Number.isNaN(Date.parse(v));
-}
-
-function validateIntent(intent: ItemIntent | undefined) {
-  if (intent !== undefined && intent !== "task" && intent !== "idea") {
-    throw badRequest("invalid intent");
-  }
-}
-
-function checkIdeaFields(body: CreateItemBody | PatchItemBody) {
-  if (body.due_at != null || ("state" in body && body.state === "now")) {
-    throw invalidTransition("Choose a task for a due date or Now. Ideas stay in Backlog.");
-  }
+  const at = Date.parse(v);
+  if (Number.isNaN(at)) return false;
+  // Date.parse rolls some impossible days over instead of rejecting them.
+  return !/^\d{4}-\d{2}-\d{2}$/.test(v) || new Date(at).toISOString().startsWith(v);
 }
 
 export async function createItem(c: AppContext): Promise<Response> {
@@ -56,8 +45,6 @@ export async function createItem(c: AppContext): Promise<Response> {
     throw badRequest("title is required");
   }
 
-  validateIntent(body.intent);
-  if (body.intent === "idea") checkIdeaFields(body);
   const note = typeof body.note === "string" ? body.note : "";
 
   const isLook = body.is_look === true;
@@ -99,7 +86,6 @@ export async function createItem(c: AppContext): Promise<Response> {
   const now = new Date().toISOString();
 
   const createdPayload: Record<string, unknown> = { source };
-  if (body.intent === "idea") createdPayload.intent = "idea";
   if (dueAt) createdPayload.due_at = dueAt;
 
   const statements = [
@@ -131,6 +117,38 @@ export async function createItem(c: AppContext): Promise<Response> {
   return c.json(mapItem(row), 201);
 }
 
+const SEARCH_LIMIT = 100;
+const SEARCH_TEXT = `replace(lower(title || char(10) || note || char(10) || COALESCE(found, '')), '’', '''')`;
+
+/**
+ * Every word has to appear somewhere in the title, note or findings, whatever
+ * the item's state or age. Open items first, then finished, newest first.
+ */
+async function searchItems(env: Env, query: string): Promise<Item[]> {
+  const words = query.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || query.length > 200 || words.length > 20) {
+    throw badRequest("q must be 1-200 characters and at most 20 words");
+  }
+  // instr, not LIKE: D1 caps LIKE patterns at 50 bytes. Phones type curly
+  // apostrophes and desktops straight ones, so both sides are flattened.
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM items
+     WHERE ${words.map(() => `instr(${SEARCH_TEXT}, replace(lower(?), '’', '''')) > 0`).join(" AND ")}
+     ORDER BY state IN ('backlog', 'now') DESC, COALESCE(completed_at, created_at) DESC, id DESC
+     LIMIT ${SEARCH_LIMIT}`,
+  )
+    .bind(...words)
+    .all<ItemRow>();
+  const items = results.map(mapItem);
+  await Promise.all([attachDropReasons(env, items), attachBacklogResurface(env, items)]);
+  return items;
+}
+
+async function attachBacklogResurface(env: Env, items: Item[]): Promise<void> {
+  const schedules = await activeResurfacesForBacklog(env);
+  for (const item of items) item.resurface = schedules.get(item.id) ?? null;
+}
+
 const VIEW_ORDER: Record<string, string> = {
   backlog: "created_at ASC",
   now: "promoted_at ASC",
@@ -140,7 +158,9 @@ const VIEW_ORDER: Record<string, string> = {
 
 export async function listItems(c: AppContext): Promise<Response> {
   const env = c.env;
-  const user = c.get("user");
+  const query = c.req.query("q");
+  if (query !== undefined) return c.json({ items: await searchItems(env, query.trim()) });
+
   const view = c.req.query("view") ?? "";
   if (!(view in VIEW_ORDER)) throw badRequest("invalid or missing view");
 
@@ -166,8 +186,7 @@ export async function listItems(c: AppContext): Promise<Response> {
     params.push(since);
   }
 
-  const columns = view === "now" ? "*" : `*, ${CURRENT_INTENT} AS intent`;
-  const sql = `SELECT ${columns} FROM items WHERE ${conditions.join(" AND ")} ORDER BY ${VIEW_ORDER[view]}`;
+  const sql = `SELECT * FROM items WHERE ${conditions.join(" AND ")} ORDER BY ${VIEW_ORDER[view]}`;
   const { results } = await env.DB.prepare(sql)
     .bind(...params)
     .all<ItemRow>();
@@ -176,7 +195,8 @@ export async function listItems(c: AppContext): Promise<Response> {
   // The done screen shows why something was dropped, and that lives in the
   // event, not on the row (spec §12).
   if (view === "done") await attachDropReasons(env, items);
-  if (view === "now") await attachNowMeta(env, items, staleDaysFor(user));
+  if (view === "now") await attachStartedAt(env, items);
+  if (view === "backlog") await attachBacklogResurface(env, items);
   return c.json({ items });
 }
 
@@ -235,18 +255,6 @@ export async function patchItem(c: AppContext): Promise<Response> {
   const row = await requireItemRow(env, id);
   const body = await parseJsonBody<PatchItemBody>(c);
 
-  validateIntent(body.intent);
-  if (body.intent !== undefined && row.state !== "backlog") {
-    throw invalidTransition("Only backlog items can change between tasks and ideas.");
-  }
-  const converting = body.intent !== undefined && body.intent !== row.intent;
-  if ((body.intent ?? row.intent) === "idea") {
-    if (row.due_at) {
-      throw invalidTransition("Remove the due date before making this an idea.");
-    }
-    checkIdeaFields(body);
-  }
-
   if (body.size !== undefined && row.is_look) {
     throw new ApiError(409, "invalid_transition", "size cannot change on a look");
   }
@@ -254,7 +262,6 @@ export async function patchItem(c: AppContext): Promise<Response> {
   const changed: string[] = [];
   const sets: string[] = [];
   const params: unknown[] = [];
-  let newDueAt: string | null | undefined;
 
   if (body.title !== undefined) {
     if (typeof body.title !== "string" || !body.title.trim()) throw badRequest("invalid title");
@@ -290,11 +297,10 @@ export async function patchItem(c: AppContext): Promise<Response> {
       changed.push("due_at");
       sets.push("due_at = ?");
       params.push(body.due_at);
-      newDueAt = body.due_at;
     }
   }
 
-  if (!converting && changed.length === 0) {
+  if (changed.length === 0) {
     return c.json(mapItem(row));
   }
 
@@ -303,54 +309,17 @@ export async function patchItem(c: AppContext): Promise<Response> {
   params.push(now);
   params.push(id);
 
-  // Recheck the decision inside the batch: a concurrent promotion or date
-  // edit must not let an idea acquire a deadline or enter Now as an idea.
-  let where = "id = ?";
-  if (converting || newDueAt) {
-    where += ` AND ${CURRENT_INTENT} = ?`;
-    params.push(row.intent);
-  }
-  if (converting) {
-    where += " AND state = 'backlog' AND due_at IS NULL";
-  }
-  const statements = [
-    env.DB.prepare(`UPDATE items SET ${sets.join(", ")} WHERE ${where}`).bind(...params),
-  ];
-  if (changed.length) {
-    statements.push(
-      eventInsert(
-        env,
-        {
-          id: newId(),
-          item_id: id,
-          type: "edited",
-          actor: user.email,
-          at: now,
-          payload: { changed },
-        },
-        "afterUpdate",
-      ),
-    );
-  }
-  if (converting) {
-    statements.push(
-      eventInsert(
-        env,
-        {
-          id: newId(),
-          item_id: id,
-          type: "intent_changed",
-          actor: user.email,
-          at: now,
-          payload: { intent: body.intent },
-        },
-        "afterUpdate",
-      ),
-    );
-  }
-  const [write] = await env.DB.batch(statements);
-  if (!write?.meta.changes)
-    throw invalidTransition("This item changed. Reload it before trying again.");
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE items SET ${sets.join(", ")} WHERE id = ?`).bind(...params),
+    eventInsert(env, {
+      id: newId(),
+      item_id: id,
+      type: "edited",
+      actor: user.email,
+      at: now,
+      payload: { changed },
+    }),
+  ]);
 
   const updated = await getItemRow(env, id);
   if (!updated) throw notFound();

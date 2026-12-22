@@ -28,12 +28,14 @@ async function schedule(id: string, date: string, timeZone = "America/Chicago"):
   expect(response.status).toBe(200);
 }
 
-async function attention(now = NOW): Promise<AttentionResponse> {
-  return attentionAt(env, now);
+async function attention(now = NOW, timeZone = "UTC"): Promise<AttentionResponse> {
+  return attentionAt(env, now, timeZone);
 }
 
 const dueIds = (r: AttentionResponse) => r.due.map((row) => row.id);
 const returningIds = (r: AttentionResponse) => r.returning.map((row) => row.id);
+const arrivals = (r: AttentionResponse) =>
+  r.returning.map((row) => ({ title: row.title, resurface_at: row.resurface?.resurface_at }));
 
 describe("GET /attention", () => {
   it("returns the authenticated actor's rows with a server timestamp", async () => {
@@ -51,6 +53,16 @@ describe("GET /attention", () => {
 
   it("requires authentication", async () => {
     expect((await api("GET", "/attention")).status).toBe(401);
+  });
+
+  it("reads all-day dates in the caller's zone, and rejects one that does not exist", async () => {
+    const headers = await as(OWNER);
+    expect(
+      (await api("GET", "/attention?time_zone=America%2FChicago", undefined, headers)).status,
+    ).toBe(200);
+    expect((await api("GET", "/attention?time_zone=Not%2FAZone", undefined, headers)).status).toBe(
+      400,
+    );
   });
 });
 
@@ -83,18 +95,19 @@ describe("due window", () => {
     });
   });
 
-  it("treats a date-only due date as UTC midnight", async () => {
-    const today = await withDue("2026-12-17", { title: "tomorrow" });
-    const beyond = await withDue("2026-12-18", { title: "day after" });
-    const past = await withDue("2026-12-15", { title: "yesterday" });
+  it("counts a date without a time from the start of that day where the user is", async () => {
+    const wednesday = await withDue("2026-12-23", { title: "all day" });
+    const zone = "America/Chicago"; // UTC-6: the day starts at 2026-12-23T06:00Z.
 
-    const result = await attention();
-    expect(dueIds(result)).toEqual([past.id, today.id]);
-    expect(dueIds(result)).not.toContain(beyond.id);
-    expect(result.due.map((row) => row.due_at)).toEqual(["2026-12-15", "2026-12-17"]);
+    // Monday evening at home is already Tuesday in UTC, but not yet a day away.
+    expect(dueIds(await attention(Date.parse("2026-12-22T03:00:00Z"), zone))).toEqual([]);
+    expect(dueIds(await attention(Date.parse("2026-12-22T05:59:59Z"), zone))).toEqual([]);
+    expect(dueIds(await attention(Date.parse("2026-12-22T06:00:00Z"), zone))).toEqual([
+      wednesday.id,
+    ]);
   });
 
-  it("covers backlog and focused Now items even after a check-in", async () => {
+  it("covers backlog and focused Now items", async () => {
     const backlog = await withDue("2026-12-16T13:00:00Z", { title: "backlog" });
     const now = await withDue("2026-12-16T14:00:00Z", { title: "now", size: "1h" });
     const headers = await as(OWNER);
@@ -102,10 +115,10 @@ describe("due window", () => {
     expect((await api("PATCH", "/me", { prefs: { focus_item: now.id } }, headers)).status).toBe(
       200,
     );
-    expect((await api("POST", `/items/${now.id}/keep`, {}, headers)).status).toBe(200);
 
     expect(dueIds(await attention())).toEqual([backlog.id, now.id]);
   });
+
   it("keeps a due item visible through a future resurface deferral", async () => {
     const item = await withDue("2026-12-16T20:00:00Z", { title: "deferred but due" });
     await schedule(item.id, "2099-01-01");
@@ -130,10 +143,10 @@ describe("returning", () => {
     ]);
 
     const result = await attention();
-    expect(result.returning).toEqual([
-      { id: earlier.id, title: "earlier", resurface_at: "2026-12-10T06:00:00.000Z" },
-      { id: later.id, title: "later", resurface_at: "2026-12-16T11:00:00.000Z" },
-      { id: exact.id, title: "exact", resurface_at: "2026-12-16T12:00:00.000Z" },
+    expect(arrivals(result)).toEqual([
+      { title: "earlier", resurface_at: "2026-12-10T06:00:00.000Z" },
+      { title: "later", resurface_at: "2026-12-16T11:00:00.000Z" },
+      { title: "exact", resurface_at: "2026-12-16T12:00:00.000Z" },
     ]);
     expect(result.due).toEqual([]);
   });
@@ -157,8 +170,8 @@ describe("returning", () => {
     await schedule(item.id, "2026-12-17", "Asia/Tokyo"); // 2026-12-16T15:00Z
     expect(returningIds(await attention(NOW))).toEqual([]);
     const arrived = await attention(Date.parse("2026-12-16T15:00:00.000Z"));
-    expect(arrived.returning).toEqual([
-      { id: item.id, title: "moved zone", resurface_at: "2026-12-16T15:00:00.000Z" },
+    expect(arrivals(arrived)).toEqual([
+      { title: "moved zone", resurface_at: "2026-12-16T15:00:00.000Z" },
     ]);
     expect(returningIds(await attention(Date.parse("2026-12-16T14:59:59.999Z")))).toEqual([]);
   });
@@ -176,7 +189,7 @@ describe("returning", () => {
   it("is consumed by a decision on the item", async () => {
     const item = await create({ title: "decided" });
     await schedule(item.id, "2026-12-01");
-    await api("POST", `/items/${item.id}/keep`, undefined, await as(OWNER));
+    await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
     expect(returningIds(await attention())).toEqual([]);
   });
 });

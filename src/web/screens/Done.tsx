@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { Item } from "../../shared/api";
 import { getItems } from "../api";
 import { ItemCard } from "../components/ItemCard";
+import { SearchField, SearchStatus, useItemSearch } from "../components/Search";
 import { usePolling } from "../hooks";
 import { Link, useRouter } from "../router";
 
@@ -17,13 +18,13 @@ const FILTERS: { key: Filter; label: string }[] = [
 export function Done() {
   const { route } = useRouter();
   const { data, loading } = usePolling(() => getItems({ view: "done" }), []);
+  const search = useItemSearch("done");
   const [filter, setFilter] = useState<Filter>("all");
 
-  const allItems = useMemo<Item[]>(() => data?.items ?? [], [data]);
-  const visible = useMemo(
-    () => (filter === "all" ? allItems : allItems.filter((i) => i.state === filter)),
-    [allItems, filter],
-  );
+  const recent = useMemo<Item[]>(() => {
+    const items = data?.items ?? [];
+    return filter === "all" ? items : items.filter((i) => i.state === filter);
+  }, [data, filter]);
 
   return (
     <div className="screen">
@@ -33,26 +34,38 @@ export function Done() {
           Patterns
         </Link>
       </header>
-      <p className="screen-caption">Finished and dropped items from the last 30 days.</p>
-      <div className="chip-row">
-        {FILTERS.map(({ key, label }) => (
-          <button
-            key={key}
-            type="button"
-            className={filter === key ? "chip active" : "chip"}
-            onClick={() => setFilter(key)}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="search-row">
+        <SearchField search={search} />
       </div>
-      {loading && allItems.length === 0 && <p className="empty-state">Loading…</p>}
-      {!loading && visible.length === 0 && <p className="empty-state">Nothing here.</p>}
+      {search.active ? (
+        <SearchStatus search={search} />
+      ) : (
+        <>
+          <div className="chip-row">
+            {FILTERS.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                className={filter === key ? "chip active" : "chip"}
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="screen-caption">The last 30 days. Search goes back further.</p>
+          {recent.length === 0 && (
+            <p className="empty-state">{loading ? "Loading…" : "Nothing here."}</p>
+          )}
+        </>
+      )}
       <ul className="item-list">
-        {visible.map((item) => (
+        {(search.active ? search.items : recent).map((item) => (
           <ItemCard
             key={item.id}
             item={item}
+            showState={search.active}
             selected={route.name === "item" && route.id === item.id}
           />
         ))}

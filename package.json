@@ -2,7 +2,7 @@
   "name": "tasks",
   "version": "0.0.0",
   "private": true,
-  "description": "Household tasks: a shared list with a strict process model, on Cloudflare Workers + D1.",
+  "description": "A personal task list with a strict process model, on Cloudflare Workers + D1.",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -434,6 +434,18 @@ button:disabled {
   }
 }
 
+/* Search, and Backlog's sort beside it. */
+.search-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.search-field {
+  flex: 1;
+  min-width: 0;
+}
+
 .chip {
   border: 1px solid transparent;
   border-radius: var(--radius);
@@ -527,8 +539,7 @@ button:disabled {
   font-size: 1.75rem;
 }
 
-.chip-row .sort-select {
-  margin-left: auto;
+.search-row .sort-select {
   background: transparent;
   border-color: transparent;
   color: var(--text-dim);
@@ -765,6 +776,20 @@ button.pick-choice {
   color: var(--text-dim);
   margin: 0 0 12px;
   font-size: 0.9375rem;
+}
+
+.pick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pick-actions .more-menu {
+  display: contents;
+}
+
+.pick-actions .more-menu-list {
+  flex-basis: 100%;
 }
 
 button.pick-more {
@@ -1050,6 +1075,11 @@ dialog.picker-dialog::backdrop {
   margin-top: -8px;
 }
 
+.dialog-item-note {
+  color: var(--text-dim);
+  white-space: pre-wrap;
+}
+
 .picker-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1083,120 +1113,6 @@ dialog.picker-dialog::backdrop {
 .picker-cancel {
   width: 100%;
   background: var(--surface);
-}
-
-/* Review screen */
-.review-card {
-  border-block: 1px solid var(--border);
-  padding: 16px 0;
-  margin-bottom: 16px;
-  display: grid;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-
-.review-card h2 {
-  margin: 0;
-  font-size: 1.125rem;
-  font-weight: 650;
-  line-height: 1.2;
-}
-
-.review-card p {
-  margin: 0;
-}
-
-.review-mode-row {
-  margin-bottom: 8px;
-}
-
-.review-mode-row a:where(.chip) {
-  /* Links do not get a button's native content centering. Make their
-     44px tap target center its label just like the other chips. */
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-
-.review-note {
-  color: var(--text-dim);
-  white-space: pre-wrap;
-}
-
-.review-meta {
-  color: var(--text-dim);
-  font-size: 0.875em;
-}
-
-.review-due {
-  color: var(--text-dim);
-  font-size: 0.875em;
-  font-weight: 600;
-}
-
-.review-due.soon {
-  color: var(--text);
-}
-
-.review-due.overdue {
-  color: var(--danger);
-}
-
-.review-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.review-secondary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.review-primary {
-  align-self: flex-start;
-  font-weight: 600;
-}
-
-.review-actions > .danger {
-  align-self: flex-start;
-  background: transparent;
-  border-color: transparent;
-}
-
-.review-break {
-  margin-top: 24px;
-  padding: 32px 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  text-align: center;
-}
-
-.review-break p {
-  color: var(--text-dim);
-}
-
-.review-break-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-top: 24px;
-}
-
-.review-now-link {
-  min-height: var(--tap-min);
-  padding: 10px 16px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--accent-text);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 500;
-  text-decoration: none;
 }
 
 /* Bottom nav */
@@ -1594,6 +1510,20 @@ dialog.picker-dialog::backdrop {
   list-style: none;
 }
 
+.attention li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.attention .more-menu {
+  display: contents;
+}
+
+.attention .more-menu .more-menu-trigger {
+  color: var(--text-dim);
+}
+
 .attention a {
   overflow-wrap: anywhere;
   color: var(--text);
@@ -1664,14 +1594,6 @@ dialog.picker-dialog::backdrop {
   margin: 0;
   font-size: 0.875em;
   color: var(--text-dim);
-}
-
-/* ---- Review of Now items, repeat, digest ---- */
-
-.review-caption {
-  color: var(--text-dim);
-  font-size: 0.9em;
-  margin: 0 0 12px;
 }
 
 .digest-control {

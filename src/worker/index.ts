@@ -9,14 +9,12 @@ import { listEvents } from "./events";
 import { createItem, getItem, listItems, patchItem } from "./items";
 import { getPushKey, subscribe, unsubscribe } from "./push";
 import { cancelResurface, scheduleResurface } from "./resurfacing";
-import { reviewNext } from "./review";
 import { matchSituation } from "./situation";
 import { getStats } from "./stats";
 import {
   complete,
   demote,
   drop,
-  keep,
   markLook,
   promote,
   restore,
@@ -46,7 +44,6 @@ api.post("/items/:id/mark-look", markLook);
 api.post("/items/:id/unmark-look", unmarkLook);
 api.post("/items/:id/promote", promote);
 api.post("/items/:id/demote", demote);
-api.post("/items/:id/keep", keep);
 api.post("/items/:id/start", start);
 api.post("/items/:id/resurface", scheduleResurface);
 api.delete("/items/:id/resurface", cancelResurface);
@@ -55,7 +52,6 @@ api.post("/items/:id/drop", drop);
 api.post("/items/:id/restore", restore);
 api.post("/items/:id/split", split);
 
-api.get("/review/next", reviewNext);
 api.get("/digest", getDigest);
 api.get("/events", listEvents);
 api.get("/attention", getAttention);

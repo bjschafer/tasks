@@ -1,72 +1,54 @@
 import { DIGEST_HOUR_PREF, DIGEST_TZ_PREF } from "../shared/api";
-import {
-  type AppContext,
-  type ItemRow,
-  type RawUserRow,
-  type UserRow,
-  mapItem,
-  mapUser,
-} from "./db";
-import { attachNowMeta, staleDaysFor } from "./now-meta";
+import { attention, homeTimeZone } from "./attention";
+import { type AppContext, type RawUserRow, type UserRow, mapUser } from "./db";
 import { sendPushTo } from "./push";
-import { agingReviewQueue } from "./review";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const TITLES_SHOWN = 2;
+const TITLE_LENGTH = 60;
 
-function plural(n: number, unit: string): string {
-  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+/** "Due: Renew passport, Dentist and 3 more", short enough for a notification. */
+function titleSegment(label: string, items: { title: string }[]): string | null {
+  if (items.length === 0) return null;
+  const shown = items
+    .slice(0, TITLES_SHOWN)
+    .map(({ title }) =>
+      title.length > TITLE_LENGTH ? `${title.slice(0, TITLE_LENGTH - 1).trimEnd()}…` : title,
+    )
+    .join(", ");
+  const more = items.length - TITLES_SHOWN;
+  return `${label}: ${shown}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 /**
- * The daily digest's wording (spec §15.1): Now, then review, then done this
- * week, joined by ". ". Null when there is nothing to say, whatever was done
- * this week (silence is the signal that nothing is owed).
+ * The daily digest's wording (spec §15.1): due, back today, Now, then done
+ * this week, joined by ". ". Null when there is nothing to say, whatever was
+ * done this week (silence is the signal that nothing is owed).
  */
 export async function buildDigest(
   env: Env,
   user: UserRow,
   now: number = Date.now(),
 ): Promise<string | null> {
-  const staleDays = staleDaysFor(user);
+  const [dates, nowRow, doneRow] = await Promise.all([
+    attention(env, now, homeTimeZone(user)),
+    env.DB.prepare("SELECT COUNT(*) as count FROM items WHERE state = 'now'").first<{
+      count: number;
+    }>(),
+    env.DB.prepare("SELECT COUNT(*) as count FROM item_events WHERE type = 'completed' AND at >= ?")
+      .bind(new Date(now - 7 * DAY_MS).toISOString())
+      .first<{ count: number }>(),
+  ]);
 
-  const { results: nowRows } = await env.DB.prepare(
-    "SELECT * FROM items WHERE state = 'now'",
-  ).all<ItemRow>();
-  const nowItems = nowRows.map(mapItem);
-  await attachNowMeta(env, nowItems, staleDays, now);
-  const staleItems = nowItems.filter((i) => i.stale);
+  const waiting = [
+    titleSegment("Due", dates.due),
+    titleSegment("Back", dates.returning),
+    nowRow?.count ? `Now: ${nowRow.count}` : null,
+  ].filter((s): s is string => s !== null);
+  if (waiting.length === 0) return null;
 
-  let nowSegment: string | null = null;
-  if (nowItems.length > 0) {
-    nowSegment = `Now: ${nowItems.length}`;
-    if (staleItems.length > 0) {
-      const oldestTouched = staleItems.reduce<string | undefined>((oldest, i) => {
-        if (!i.touched_at) return oldest;
-        return !oldest || i.touched_at < oldest ? i.touched_at : oldest;
-      }, undefined);
-      const daysSinceActivity = oldestTouched
-        ? Math.floor((now - Date.parse(oldestTouched)) / DAY_MS)
-        : 0;
-      nowSegment += `, ${staleItems.length} ready for a check-in after ${plural(daysSinceActivity, "day")}`;
-    }
-  }
-
-  const reviewRows = await agingReviewQueue(env, user, now);
-  const reviewSegment =
-    reviewRows.length > 0 ? `${reviewRows.length} waiting for a decision` : null;
-
-  const sevenDaysAgo = new Date(now - 7 * DAY_MS).toISOString();
-  const doneRow = await env.DB.prepare(
-    "SELECT COUNT(*) as count FROM item_events WHERE type = 'completed' AND at >= ?",
-  )
-    .bind(sevenDaysAgo)
-    .first<{ count: number }>();
-  const doneCount = doneRow?.count ?? 0;
-  const doneSegment = doneCount > 0 ? `${doneCount} done this week` : null;
-
-  if (!nowSegment && !reviewSegment) return null;
-
-  return [nowSegment, reviewSegment, doneSegment].filter((s): s is string => s !== null).join(". ");
+  if (doneRow?.count) waiting.push(`${doneRow.count} done this week`);
+  return waiting.join(". ");
 }
 
 export async function getDigest(c: AppContext): Promise<Response> {

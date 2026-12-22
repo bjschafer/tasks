@@ -48,56 +48,82 @@ async function clearNow(request: APIRequestContext) {
   );
 }
 
-test("the backlog filter chips can always get back to the default view", async ({
+test("search finds finished items and survives opening one", async ({ page, request }) => {
+  const stamp = Date.now();
+  const open = `Clean printer ${stamp}`;
+  const finished = `Printer maintenance ${stamp}`;
+  await api(request, "/items", { method: "POST", data: { title: open } });
+  const done = await api<Item>(request, "/items", { method: "POST", data: { title: finished } });
+  await api(request, `/items/${done.id}/complete`, { method: "POST", data: {} });
+
+  await page.goto("/backlog");
+  const search = page.getByRole("searchbox", { name: "Search everything" });
+  const card = (title: string) => page.locator(".item-card", { hasText: title });
+  await expect(card(finished)).toHaveCount(0);
+  await search.fill(`${stamp} printer`);
+  await expect(card(finished)).toContainText("Completed");
+  await expect(card(open)).toContainText("Backlog");
+  await expect(card(finished).getByRole("button")).toHaveCount(0);
+
+  await card(finished).getByRole("link", { name: finished }).click();
+  await expect(page.getByRole("heading", { name: finished, level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(search).toHaveValue(`${stamp} printer`);
+  await expect(card(finished)).toBeVisible();
+
+  // A result can be finished right where it was found.
+  await card(open)
+    .getByRole("button", { name: `More actions for ${open}` })
+    .click();
+  await card(open).getByRole("button", { name: "Complete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Complete", exact: true }).click();
+  await expect(card(open)).toContainText("Completed");
+
+  await search.fill(`nothing like this ${stamp}`);
+  await expect(page.getByText("Nothing matches, open or finished.")).toBeVisible();
+  await search.fill("");
+  await expect(page.getByLabel("Sort the backlog")).toBeVisible();
+});
+
+test("saving again after a lost response does not make a second item", async ({
   page,
   request,
 }) => {
-  const stamp = Date.now();
-  const task = `Filter task ${stamp}`;
-  const idea = `Filter idea ${stamp}`;
-  await api(request, "/items", { method: "POST", data: { title: task, source: "web" } });
-  await api(request, "/items", {
-    method: "POST",
-    data: { title: idea, intent: "idea", source: "web" },
+  const title = `Dropped connection ${Date.now()}`;
+  let lost = false;
+  await page.route("**/api/v1/items", async (route) => {
+    if (route.request().method() !== "POST" || lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    return route.abort();
   });
+  await page.goto("/add");
+  await page.getByLabel("Thought").fill(title);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/Check your connection/)).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved to the backlog.")).toBeVisible();
 
-  await page.goto("/backlog");
-  await expect(page.locator(".item-card", { hasText: idea })).toBeVisible();
-
-  await page.getByRole("button", { name: "Ideas", exact: true }).click();
-  await expect(page.locator(".item-card", { hasText: task })).toHaveCount(0);
-  await expect(page.locator(".item-card", { hasText: idea })).toBeVisible();
-
-  await page.getByRole("button", { name: "All", exact: true }).click();
-  await expect(page.locator(".item-card", { hasText: task })).toBeVisible();
-  await expect(page.locator(".item-card", { hasText: idea })).toBeVisible();
+  const { items } = await api<ItemsResponse>(request, "/items?view=backlog");
+  expect(items.filter((item) => item.title === title)).toHaveLength(1);
 });
 
-test("the backlog filter survives opening an item and coming back", async ({ page, request }) => {
-  const stamp = Date.now();
-  const task = `Filter task ${stamp}`;
-  const idea = `Filter idea ${stamp}`;
-  await api(request, "/items", { method: "POST", data: { title: task, source: "web" } });
-  await api(request, "/items", {
-    method: "POST",
-    data: { title: idea, intent: "idea", source: "web" },
-  });
+test("doing something again puts the copy away until its day", async ({ page, request }) => {
+  const title = `Change the filter ${Date.now()}`;
+  const item = await api<Item>(request, "/items", { method: "POST", data: { title } });
+  await page.goto(`/items/${item.id}`);
+  await page.getByRole("button", { name: "Complete", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Do this again").check();
+  await dialog.getByRole("combobox").selectOption({ label: "3 months" });
+  await dialog.getByRole("button", { name: "Complete", exact: true }).click();
+  await expect(page.locator(".detail-summary")).toContainText("Done");
 
+  const { items } = await api<ItemsResponse>(request, "/items?view=backlog");
+  const copy = items.find((i) => i.spawned_from === item.id);
+  expect(copy).toMatchObject({ title, due_at: null, resurface: { date: expect.any(String) } });
   await page.goto("/backlog");
-  const ideasChip = page.getByRole("button", { name: "Ideas", exact: true });
-  await ideasChip.click();
-  await expect(page.locator(".item-card", { hasText: task })).toHaveCount(0);
-
-  const card = page.locator(".item-card", { hasText: idea });
-  await expect(card).toBeVisible();
-  await expect(card).not.toContainText("ago");
-  await card.getByRole("link", { name: idea }).click();
-  await expect(page.getByRole("heading", { name: idea, level: 1 })).toBeVisible();
-  await expect(page.locator(".timeline-time")).toContainText("ago");
-  await page.getByRole("button", { name: "Back", exact: true }).click();
-
-  await expect(ideasChip).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".item-card", { hasText: task })).toHaveCount(0);
+  await expect(page.locator(".item-card", { hasText: title })).toContainText("Back ");
 });
 
 test("a picker closes on a tap outside it", async ({ page, request }) => {
@@ -218,29 +244,24 @@ test("the row actions open with the keyboard and close on Escape", async ({ page
   await expect(more).toBeFocused();
 });
 
-for (const intent of ["task", "idea"] as const) {
-  test(`complete an unsized ${intent} from the backlog without promoting it`, async ({
-    page,
-    request,
-  }) => {
-    const item = await api<Item>(request, "/items", {
-      method: "POST",
-      data: { title: `Already done ${intent} ${Date.now()}`, intent },
-    });
-    await page.goto("/backlog");
-    const card = page.locator(".item-card", { hasText: item.title });
-    await card.getByRole("button", { name: `More actions for ${item.title}` }).click();
-    await card.getByRole("button", { name: "Complete", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText(item.title);
-    await dialog.getByRole("button", { name: "Complete", exact: true }).click();
-
-    await expect(card).toHaveCount(0);
-    const done = await api<ItemDetailResponse>(request, `/items/${item.id}`);
-    expect(done).toMatchObject({ state: "done", intent, size: null, promoted_at: null });
-    expect(done.events.map((event) => event.type).sort()).toEqual(["completed", "created"]);
+test("complete an item from the backlog without promoting it", async ({ page, request }) => {
+  const item = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title: `Already done ${Date.now()}` },
   });
-}
+  await page.goto("/backlog");
+  const card = page.locator(".item-card", { hasText: item.title });
+  await card.getByRole("button", { name: `More actions for ${item.title}` }).click();
+  await card.getByRole("button", { name: "Complete", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(item.title);
+  await dialog.getByRole("button", { name: "Complete", exact: true }).click();
+
+  await expect(card).toHaveCount(0);
+  const done = await api<ItemDetailResponse>(request, `/items/${item.id}`);
+  expect(done).toMatchObject({ state: "done", size: null, promoted_at: null });
+  expect(done.events.map((event) => event.type).sort()).toEqual(["completed", "created"]);
+});
 
 test("completing a backlog Look from detail records findings and creates follow-ups", async ({
   page,
@@ -280,31 +301,50 @@ test("the item page can move an item without going back to a list", async ({ pag
   await expect(page.getByRole("button", { name: "Complete" })).toBeVisible();
 });
 
-test("picking an unsized idea adds it to Now as a task without starting it", async ({
-  page,
-  request,
-}) => {
-  await clearNow(request);
-  const idea = await api<Item>(request, "/items", {
-    method: "POST",
-    data: { title: `Pick idea ${Date.now()}`, intent: "idea" },
+for (const { button, begun } of [
+  { button: "Add to Now", begun: false },
+  { button: "Do this now", begun: true },
+]) {
+  test(`${button} takes a pick with no size`, async ({ page, request }) => {
+    await clearNow(request);
+    const item = await api<Item>(request, "/items", {
+      method: "POST",
+      data: { title: `Pick me ${Date.now()}` },
+    });
+    // Isolate the draw, but act on it against the real Worker.
+    await page.route("**/api/v1/items?view=backlog*", (route) =>
+      route.fulfill({ json: { items: [item] } }),
+    );
+    await page.goto("/pick");
+    await page.getByRole("button", { name: new RegExp(item.title) }).click();
+    await page.getByRole("button", { name: button }).click();
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("link", { name: item.title })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Doing" })).toHaveCount(begun ? 1 : 0);
+    const { items } = await api<ItemsResponse>(request, "/items?view=now");
+    const picked = items.find((i) => i.id === item.id);
+    expect(picked).toMatchObject({ size: null });
+    expect(picked?.started_at != null).toBe(begun);
   });
-  // Isolate the draw, but size and promote against the real Worker.
+}
+
+test("a pick that is already done can be finished from Pick", async ({ page, request }) => {
+  const item = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title: `Did it already ${Date.now()}` },
+  });
+  let finished = false;
   await page.route("**/api/v1/items?view=backlog*", (route) =>
-    route.fulfill({ json: { items: [idea] } }),
+    route.fulfill({ json: { items: finished ? [] : [item] } }),
   );
   await page.goto("/pick");
-  await page.getByRole("button", { name: new RegExp(idea.title) }).click();
-  await page.getByRole("button", { name: "Add to Now" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "1 hour", exact: true }).click();
-  await expect(page).toHaveURL("/");
-  await expect(page.getByRole("link", { name: idea.title })).toBeVisible();
-  const { items } = await api<ItemsResponse>(request, "/items?view=now");
-  expect(items.find((item) => item.id === idea.id)).toMatchObject({
-    intent: "task",
-    size: "1h",
-    started_at: null,
-  });
+  await page.getByRole("button", { name: new RegExp(`^${item.title}`) }).click();
+  await page.getByRole("button", { name: `More actions for ${item.title}` }).click();
+  await page.getByRole("button", { name: "Already did it" }).click();
+  finished = true;
+  await page.getByRole("dialog").getByRole("button", { name: "Complete", exact: true }).click();
+  await expect(page.getByText(/nothing in your backlog/)).toBeVisible();
+  expect(await api<Item>(request, `/items/${item.id}`)).toMatchObject({ state: "done" });
 });
 
 test("the backlog sort reorders the list and survives a reload", async ({ page, request }) => {
@@ -335,38 +375,32 @@ test("the backlog sort reorders the list and survives a reload", async ({ page, 
 test.describe("wide screens", () => {
   test.use({ viewport: { width: 1440, height: 950 } });
 
-  test("completing an idea from detail refreshes the adjacent backlog", async ({
+  test("completing an item from detail refreshes the adjacent backlog", async ({
     page,
     request,
   }) => {
-    const idea = await api<Item>(request, "/items", {
+    const item = await api<Item>(request, "/items", {
       method: "POST",
-      data: { title: `Finished idea ${Date.now()}`, intent: "idea" },
+      data: { title: `Finished ${Date.now()}` },
     });
-    await page.goto(`/items/${idea.id}`);
-    const card = page.locator(".item-card", { hasText: idea.title });
+    await page.goto(`/items/${item.id}`);
+    const card = page.locator(".item-card", { hasText: item.title });
     await expect(card).toBeVisible();
     await page.getByRole("button", { name: "Complete", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Complete", exact: true }).click();
     await expect(page).toHaveURL("/backlog");
     await expect(card).toHaveCount(0);
-    expect(await api<Item>(request, `/items/${idea.id}`)).toMatchObject({
-      state: "done",
-      intent: "idea",
-    });
+    expect(await api<Item>(request, `/items/${item.id}`)).toMatchObject({ state: "done" });
   });
 
   test("opening an item keeps its list beside it", async ({ page, request }) => {
     const title = `Two pane ${Date.now()}`;
-    await api(request, "/items", {
-      method: "POST",
-      data: { title, intent: "idea", size: "15m", source: "web" },
-    });
+    await api(request, "/items", { method: "POST", data: { title, size: "15m", source: "web" } });
 
     await page.goto("/backlog");
-    // The pane remounts the list beside the item, so its filter has to survive.
-    const ideasChip = page.getByRole("button", { name: "Ideas", exact: true });
-    await ideasChip.click();
+    // The pane remounts the list beside the item, so its search has to survive.
+    const search = page.getByRole("searchbox", { name: "Search everything" });
+    await search.fill(title);
     const card = page.locator(".item-card", { hasText: title });
     await expect(card).toBeVisible();
     await card.getByRole("link", { name: title }).click();
@@ -374,7 +408,7 @@ test.describe("wide screens", () => {
     await expect(page.getByRole("heading", { name: "Backlog", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
     await expect(page.locator(".item-card.selected")).toContainText(title);
-    await expect(ideasChip).toHaveAttribute("aria-pressed", "true");
+    await expect(search).toHaveValue(title);
   });
 
   test("clicking the list closes the item, unless it has unsaved edits", async ({

@@ -4,7 +4,6 @@
  */
 
 export type ItemState = "backlog" | "now" | "done" | "dropped";
-export type ItemIntent = "task" | "idea";
 export type Size = "15m" | "1h" | "half_day" | "multi_day";
 export const SIZES: readonly Size[] = ["15m", "1h", "half_day", "multi_day"];
 
@@ -31,8 +30,6 @@ export interface Item {
   title: string;
   note: string;
   state: ItemState;
-  /** Older responses without an intent describe ordinary tasks. */
-  intent?: ItemIntent;
   is_look: boolean;
   size: Size | null;
   due_at: string | null;
@@ -50,24 +47,19 @@ export interface Item {
   promoted_at: string | null;
   completed_at: string | null;
   /**
-   * The active backlog resurfacing choice, derived from the complete event
-   * stream. Omitted on list responses that do not need it.
+   * The active bring-back choice, derived from the complete event stream.
+   * Attached on `view=backlog`, search, `/attention` returns and the detail.
    */
   resurface?: ResurfaceSchedule | null;
-  /**
-   * Derived from item_events, attached only on `view=now` and `/review/next`
-   * (spec §7.2). `touched_at` is the latest event; `stale` is true when that
-   * is more than `prefs.now_stale_days` days ago (R11); `started_at` is the
-   * latest `started` event since promotion, or null.
-   */
-  touched_at?: string;
-  stale?: boolean;
+  /** The latest `started` event since promotion, or null. Attached on `view=now`. */
   started_at?: string | null;
 }
 
 /**
  * `claimed`, `reassigned` and `calendar_*` are no longer written; they remain
  * in the history of items from when the list was shared and had a calendar.
+ * `intent_changed` and `reviewed` likewise remain from when ideas were kept
+ * apart from tasks and untouched items came back for a check-in.
  */
 export type EventType =
   | "created"
@@ -117,7 +109,6 @@ export type CreateSource = "web" | "shortcut" | "share" | "spawn" | "split" | "r
 
 export interface CreateItemBody {
   title: string;
-  intent?: ItemIntent;
   note?: string;
   due_at?: string | null;
   size?: Size | null;
@@ -127,7 +118,6 @@ export interface CreateItemBody {
 }
 
 export interface PatchItemBody {
-  intent?: ItemIntent;
   title?: string;
   note?: string;
   due_at?: string | null;
@@ -135,6 +125,7 @@ export interface PatchItemBody {
 }
 
 export interface PatchMeBody {
+  /** Merged into the stored prefs key by key; null removes a key. */
   prefs?: Record<string, unknown>;
   now_cap?: number;
 }
@@ -154,13 +145,15 @@ export interface ScheduleResurfaceBody {
 /** A follow-up item created alongside a transition (complete, split). */
 export interface SpawnInput {
   title: string;
-  size: Size;
+  size?: Size | null;
   note?: string;
 }
-/** Complete-and-repeat: a copy of the item lands in the backlog, due in `after_days`. */
+/** Complete-and-repeat: a copy waits in the backlog and comes back in `after_days`. */
 export interface RepeatInput {
-  /** 1..365 */
+  /** 1..365, counted in local calendar days. */
   after_days: number;
+  /** IANA time zone those days are counted in. */
+  time_zone: string;
 }
 export interface CompleteBody {
   found?: string;
@@ -237,18 +230,8 @@ export interface EventsResponse {
 export interface AttentionResponse {
   as_of: string;
   due: { id: string; title: string; due_at: string }[];
-  returning: { id: string; title: string; resurface_at: string }[];
-}
-
-export type ReviewMode = "aging" | "recent";
-/**
- * The next item that needs a decision in the requested queue. `mode` makes
- * the count's meaning explicit so aging and recent totals are never mixed.
- */
-export interface ReviewNextResponse {
-  mode: ReviewMode;
-  item: Item | null;
-  remaining: number;
+  /** Items whose bring-back day has arrived, each with its `resurface`. */
+  returning: Item[];
 }
 
 /** Plain counts over the stats window; every one is an event type tally. */
@@ -257,7 +240,6 @@ export interface StatsCounts {
   dropped: number;
   promoted: number;
   demoted: number;
-  reviewed: number;
   looks_completed: number;
 }
 
@@ -278,10 +260,7 @@ export interface StatsResponse extends StatsBucket {
 // Worker reads the ones that drive a rule or the digest; the rest are the
 // frontend's.
 
-/** Days a Now item may go untouched before it is stale (R11). Integer 1..30. */
-export const NOW_STALE_DAYS_PREF = "now_stale_days";
-export const DEFAULT_NOW_STALE_DAYS = 3;
-/** Item id pinned at the top of Now as the one thing being done. Frontend only. */
+/** Item id pinned at the top of Now as the one thing being done. */
 export const FOCUS_ITEM_PREF = "focus_item";
 /** Local hour (0..23) to send the daily digest; absent or null means off (spec §15). */
 export const DIGEST_HOUR_PREF = "digest_hour";
@@ -290,7 +269,7 @@ export const DIGEST_TZ_PREF = "digest_tz";
 
 /** What the daily digest would say right now (GET /digest, spec §15). */
 export interface DigestResponse {
-  /** Null when there is nothing to say: Now is empty and nothing needs review. */
+  /** Null when there is nothing to say: nothing due, nothing back, and Now is empty. */
   body: string | null;
 }
 
@@ -321,7 +300,6 @@ export interface PushPayload {
 }
 
 export type ErrorCode =
-  | "needs_size"
   | "needs_reason"
   | "needs_found"
   | "now_full"

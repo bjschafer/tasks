@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { DemoteReason, Item } from "../../shared/api";
 import { FOCUS_ITEM_PREF } from "../../shared/api";
 import { useApp } from "../App";
-import { demoteItem, getItems, startItem } from "../api";
+import { cancelResurface, demoteItem, getItems, startItem } from "../api";
 import { Attention } from "../components/Attention";
 import { CaptureForm } from "../components/CaptureForm";
-import { CompleteDialog } from "../components/CompleteDialog";
+import { useItemActions } from "../components/ItemActions";
 import { ItemCard } from "../components/ItemCard";
 import { LookTimer } from "../components/LookTimer";
+import { MoreMenu } from "../components/MoreMenu";
 import { NowSettingsDialog } from "../components/NowSettingsDialog";
 import { PickLink } from "../components/PickLink";
 import { ReasonPicker } from "../components/ReasonPicker";
@@ -20,7 +21,6 @@ export function Now() {
   const { data, loading, error, refetch } = usePolling(() => getItems({ view: "now" }), []);
   const { dates, refresh: refreshDates } = useAttention();
   const [demoteTarget, setDemoteTarget] = useState<Item | null>(null);
-  const [completeTarget, setCompleteTarget] = useState<Item | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [othersState, setOthersState] = useState<{ focusId: string | null; open: boolean }>({
@@ -32,26 +32,19 @@ export function Now() {
     Record<string, { promotedAt: string | null; startedAt: string }>
   >({});
 
+  const actions = useItemActions(() => {
+    refetch();
+    refreshDates();
+  });
+
   const items = data?.items ?? [];
+  // The Worker clears the pin when its item leaves Now (spec §10 item 1); an
+  // id that is not in the list is simply a pin this device has yet to drop.
   const focusId =
     typeof me.prefs[FOCUS_ITEM_PREF] === "string" ? (me.prefs[FOCUS_ITEM_PREF] as string) : null;
   const focused = focusId ? (items.find((i) => i.id === focusId) ?? null) : null;
   const rest = focused ? items.filter((i) => i.id !== focused.id) : items;
   const othersOpen = othersState.focusId === focusId && othersState.open;
-
-  // The pin clears itself once the item it names has left Now (spec §10
-  // item 1): completed, demoted, or otherwise gone. Guarded against every
-  // poll re-firing the write, and against writing before the first load lands.
-  const clearedFocus = useRef<string | null>(null);
-  useEffect(() => {
-    if (loading || !focusId || !data) return;
-    if (data.items.some((i) => i.id === focusId)) return;
-    if (clearedFocus.current === focusId) return;
-    clearedFocus.current = focusId;
-    void setPref(FOCUS_ITEM_PREF, null).then((saved) => {
-      if (!saved) clearedFocus.current = null;
-    });
-  }, [loading, focusId, data, setPref]);
 
   const rememberStart = (item: Item) => {
     const startedAt = item.started_at;
@@ -105,6 +98,15 @@ export function Now() {
     }
   };
 
+  const keepInBacklog = async (item: Item) => {
+    try {
+      await cancelResurface(item.id);
+      refreshDates();
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
   const renderCard = (item: Item, isFocused: boolean) => {
     const localStart = localStarts[item.id];
     const displayItem =
@@ -129,7 +131,7 @@ export function Now() {
                 await setPref(FOCUS_ITEM_PREF, item.id);
                 setFocusPending(null);
               }}
-              onComplete={() => setCompleteTarget(item)}
+              onComplete={() => actions.complete(item)}
               onError={reportError}
             />
           ) : undefined
@@ -154,7 +156,7 @@ export function Now() {
             <button
               type="button"
               className={isFocused ? undefined : "secondary"}
-              onClick={() => setCompleteTarget(item)}
+              onClick={() => actions.complete(item)}
             >
               Complete
             </button>
@@ -214,6 +216,18 @@ export function Now() {
         dates={dates}
         compact={focused !== null}
         onRetry={refreshDates}
+        returnActions={(item) => (
+          <MoreMenu
+            label={item.title}
+            actions={[
+              { label: "Add to Now", onSelect: () => actions.addToNow(item) },
+              { label: "Complete", onSelect: () => actions.complete(item) },
+              { label: "Another day…", onSelect: () => actions.bringBack(item) },
+              { label: "Leave in Backlog", onSelect: () => void keepInBacklog(item) },
+              { label: "Drop", onSelect: () => actions.drop(item), danger: true },
+            ]}
+          />
+        )}
       />
       {loading && items.length === 0 && <p className="empty-state">Loading…</p>}
       {!loading &&
@@ -279,16 +293,7 @@ export function Now() {
         onSelect={handleDemote}
         onClose={() => setDemoteTarget(null)}
       />
-      <CompleteDialog
-        item={completeTarget}
-        onDone={() => {
-          refetch();
-          refreshDates();
-          refreshMe();
-        }}
-        onClose={() => setCompleteTarget(null)}
-        onError={reportError}
-      />
+      {actions.dialogs}
       <NowSettingsDialog
         open={settingsOpen}
         me={me}
