@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Item } from "../../shared/api";
 import { suggestFirstStep } from "../api";
+import { Approach } from "./Approach";
 
 /** Matches the API's limit on how many earlier steps it will steer away from. */
 const REMEMBERED = 20;
@@ -75,6 +76,7 @@ export function FirstStep({
           Hide
         </button>
       )}
+      <Approach key={item.id} itemId={item.id} />
     </div>
   );
 }

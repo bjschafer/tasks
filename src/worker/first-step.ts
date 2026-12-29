@@ -1,17 +1,7 @@
 import type { FirstStepBody, FirstStepResponse } from "../shared/api";
-import { plainDashes, runModel } from "./ai";
+import { plainDashes, suggest, validateAvoid } from "./ai";
 import { type AppContext, parseJsonBody, requireItemRow } from "./db";
 import { ApiError, badRequest } from "./errors";
-
-export type FirstStepInput = {
-  messages: { role: "system" | "user"; content: string }[];
-  reasoning_effort: "low";
-  max_completion_tokens: number;
-  response_format: {
-    type: "json_schema";
-    json_schema: { name: string; strict: boolean; schema: Record<string, unknown> };
-  };
-};
 
 const PROMPT = `Someone wants to do an item on their personal list but is stuck on starting. Give them one tiny first step.
 
@@ -35,73 +25,27 @@ const FIRST = `First decide simple. It is true only for a hobby or practice sess
 
 const ANOTHER = `They want a different way in. Give a step genuinely unlike any in already_suggested, even for something simple.`;
 
-const MAX_AVOID = 20;
-
-/** The step, or an empty string when there is nothing worth suggesting. */
-function parseStep(raw: unknown): string {
-  const content = (raw as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]
-    ?.message?.content;
-  let answer: { simple?: unknown; step?: unknown } | null = null;
-  try {
-    answer = JSON.parse(String(content));
-  } catch {
-    // Falls through to the same error as a missing step.
-  }
-  const step = answer?.step;
-  if (typeof step !== "string" || step.length > 300) {
-    throw new ApiError(502, "ai_failed", "model returned no usable step");
-  }
-  return answer?.simple === true ? "" : plainDashes(step).trim();
-}
-
 export async function firstStep(c: AppContext): Promise<Response> {
-  const { item_id, avoid } = await parseJsonBody<FirstStepBody>(c);
-  if (typeof item_id !== "string" || !item_id) throw badRequest("item_id is required");
-  if (
-    avoid !== undefined &&
-    (!Array.isArray(avoid) ||
-      avoid.length > MAX_AVOID ||
-      avoid.some((step) => typeof step !== "string" || step.length > 300))
-  ) {
-    throw badRequest("avoid must be a list of earlier steps");
-  }
+  const body = await parseJsonBody<FirstStepBody>(c);
+  if (typeof body?.item_id !== "string" || !body.item_id) throw badRequest("item_id is required");
+  const { item_id, avoid } = body;
+  validateAvoid(avoid);
 
   const { title, note } = await requireItemRow(c.env, item_id);
   const properties = {
     ...(avoid ? {} : { simple: { type: "boolean" } }),
     step: { type: "string" },
   };
-  const step = parseStep(
-    await runModel(c.env, {
-      messages: [
-        { role: "system", content: `${PROMPT}\n\n${avoid ? ANOTHER : FIRST}` },
-        {
-          role: "user",
-          content: JSON.stringify({
-            title,
-            note: note.slice(0, 2000) || undefined,
-            already_suggested: avoid,
-          }),
-        },
-      ],
-      reasoning_effort: "low",
-      // Reasoning counts toward this, so it is far more than the sentence needs.
-      max_completion_tokens: 1500,
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: "first_step",
-          strict: true,
-          schema: {
-            type: "object",
-            properties,
-            required: Object.keys(properties),
-            additionalProperties: false,
-          },
-        },
-      },
-    }),
-  );
+  const answer = await suggest(c.env, {
+    name: "first_step",
+    prompt: `${PROMPT}\n\n${avoid ? ANOTHER : FIRST}`,
+    data: { title, note: note.slice(0, 2000) || undefined, already_suggested: avoid },
+    properties,
+  });
+  if (typeof answer.step !== "string" || answer.step.length > 300) {
+    throw new ApiError(502, "ai_failed", "model returned no usable step");
+  }
+  const step = answer.simple === true ? "" : plainDashes(answer.step).trim();
   if (!step && avoid) throw new ApiError(502, "ai_failed", "model had no other step");
   return c.json({ step: step || null } satisfies FirstStepResponse);
 }

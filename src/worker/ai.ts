@@ -8,14 +8,13 @@ import {
 } from "../shared/api";
 import { type AppContext, parseJsonBody } from "./db";
 import { ApiError, badRequest } from "./errors";
-import type { FirstStepInput } from "./first-step";
 import type { SituationInput } from "./situation";
 
 /** Drafts follow-ups and splits. */
 export const AI_MODEL = "@cf/openai/gpt-oss-120b";
 /** Compared on real items, this gave the most sensible first steps, and none
  * for things that need none. */
-const FIRST_STEP_MODEL = "@cf/thinkingmachines/inkling-2-small";
+const SUGGESTION_MODEL = "@cf/thinkingmachines/inkling-2-small";
 /** Matching a situation only needs decisions, not text. */
 const SITUATION_MODEL = "@cf/cloudflare/clef-2";
 
@@ -68,7 +67,17 @@ interface ModelInput {
   };
 }
 
-type AnyInput = ModelInput | SituationInput | FirstStepInput;
+export type SuggestionInput = {
+  messages: { role: "system" | "user"; content: string }[];
+  reasoning_effort: "low";
+  max_completion_tokens: number;
+  response_format: {
+    type: "json_schema";
+    json_schema: { name: string; strict: boolean; schema: Record<string, unknown> };
+  };
+};
+
+type AnyInput = ModelInput | SituationInput | SuggestionInput;
 
 /** Indirection so tests can stub the model in-isolate (see test/helpers.ts's
  * fetch mock for the same trick): tests import setModelRunner from here. */
@@ -76,7 +85,7 @@ export type ModelRunner = (env: Env, input: AnyInput) => Promise<unknown>;
 
 const defaultRunner: ModelRunner = (env, input) => {
   if ("questions" in input) return env.AI.run(SITUATION_MODEL, input);
-  if ("messages" in input) return env.AI.run(FIRST_STEP_MODEL, input);
+  if ("messages" in input) return env.AI.run(SUGGESTION_MODEL, input);
   return env.AI.run(AI_MODEL, input);
 };
 
@@ -93,6 +102,63 @@ export async function runModel(env: Env, input: AnyInput): Promise<unknown> {
     // Provider errors can include the submitted text.
     throw new ApiError(502, "ai_failed", "model call failed");
   }
+}
+
+export function validateAvoid(avoid: unknown) {
+  if (
+    avoid !== undefined &&
+    (!Array.isArray(avoid) ||
+      avoid.length > 20 ||
+      avoid.some((text) => typeof text !== "string" || text.length > 300))
+  )
+    throw badRequest("avoid must be a list of earlier suggestions");
+}
+
+/** The caller validates the fields; a strict schema can still yield a truncated answer. */
+export async function suggest(
+  env: Env,
+  options: {
+    name: string;
+    prompt: string;
+    data: object;
+    properties: Record<string, unknown>;
+    tokens?: number;
+  },
+): Promise<Record<string, unknown>> {
+  const { name, prompt, data, properties } = options;
+  const raw = await runModel(env, {
+    messages: [
+      { role: "system", content: prompt },
+      { role: "user", content: JSON.stringify(data) },
+    ],
+    reasoning_effort: "low",
+    // The model's reasoning also counts toward the limit.
+    max_completion_tokens: options.tokens ?? 1500,
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name,
+        strict: true,
+        schema: {
+          type: "object",
+          properties,
+          required: Object.keys(properties),
+          additionalProperties: false,
+        },
+      },
+    },
+  });
+  const content = (raw as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]
+    ?.message?.content;
+  if (typeof content === "string") {
+    try {
+      const answer = JSON.parse(content);
+      if (answer && typeof answer === "object" && !Array.isArray(answer)) return answer;
+    } catch {
+      // Don't expose submitted text in the error.
+    }
+  }
+  throw new ApiError(502, "ai_failed", "model returned no usable answer");
 }
 
 function extractText(raw: unknown): string | null {

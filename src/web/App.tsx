@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import type { Me } from "../shared/api";
-import { FIRST_STEPS_PREF } from "../shared/api";
+import { FIRST_STEPS_PREF, FOCUS_ITEM_PREF, RESUME_NOTES_PREF } from "../shared/api";
 import { ApiRequestError, getMe, patchMe } from "./api";
 import { useMediaQuery } from "./hooks";
 import { Nav } from "./components/Nav";
@@ -37,6 +37,11 @@ interface AppContextValue {
   setPref: (key: string, value: unknown) => Promise<boolean>;
   /** Keeps an item's suggested first step while it is in Now; null forgets it. */
   setFirstStep: (itemId: string, step: string | null) => Promise<void>;
+  /**
+   * Saves or removes an item's "Where I left off" line and drops focus in one
+   * write. Rejects if nothing was saved, so the caller can keep the text.
+   */
+  stopForNow: (itemId: string, note: string | null) => Promise<void>;
   reportError: (err: unknown) => void;
 }
 
@@ -252,9 +257,25 @@ function Shell() {
     [reportError],
   );
 
+  const stopForNow = useCallback(async (itemId: string, note: string | null) => {
+    try {
+      setMe(
+        await patchMe({
+          prefs: { [RESUME_NOTES_PREF]: { [itemId]: note }, [FOCUS_ITEM_PREF]: null },
+        }),
+      );
+    } catch (err) {
+      // Anything else is shown by the caller, where a toast would be hidden.
+      if (err instanceof ApiRequestError && (err.status === 401 || err.status === 403)) {
+        setUnauthorized(true);
+      }
+      throw err;
+    }
+  }, []);
+
   const appContextValue = useMemo<AppContextValue | null>(
-    () => (me ? { me, refreshMe, setPref, setFirstStep, reportError } : null),
-    [me, refreshMe, setPref, setFirstStep, reportError],
+    () => (me ? { me, refreshMe, setPref, setFirstStep, stopForNow, reportError } : null),
+    [me, refreshMe, setPref, setFirstStep, stopForNow, reportError],
   );
 
   if (unauthorized) {

@@ -207,6 +207,62 @@ test("failed start and focus writes are surfaced without pretending they persist
   });
 });
 
+test("stopping for now keeps a line to pick up from, through a failed save", async ({
+  page,
+  request,
+}) => {
+  await clearNow(request);
+  const item = await api<Item>(request, "/items", {
+    method: "POST",
+    data: { title: `Enough for now ${Date.now()}`, note: "Original note", source: "web" },
+  });
+  await api(request, `/items/${item.id}/promote`, { method: "POST" });
+
+  await page.goto("/");
+  const card = page.locator(".item-card", { hasText: item.title });
+  await card.getByRole("button", { name: "Work on this" }).click();
+  const stop = card.getByRole("button", { name: "That’s enough for now" });
+  await expect(stop).toBeVisible();
+  const before = await api<ItemDetailResponse>(request, `/items/${item.id}`);
+
+  await page.route("**/api/v1/me", (route) =>
+    route.request().method() === "PATCH"
+      ? route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "internal", message: "unavailable" }),
+        })
+      : route.continue(),
+  );
+  await stop.click();
+  const dialog = page.getByRole("dialog", { name: "That’s enough for now" });
+  const input = dialog.getByLabel("Where I left off (optional)");
+  await input.fill("Second bracket is loose");
+  await dialog.getByRole("button", { name: "Stop here" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(input).toHaveValue("Second bracket is loose");
+
+  await page.unroute("**/api/v1/me");
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Doing" })).toHaveCount(0);
+
+  await page.reload();
+  await expect(card).toContainText("Where I left off: Second bracket is loose");
+  await card.getByRole("button", { name: "Return to this" }).click();
+  await expect(card).toContainText("Second bracket is loose");
+
+  await stop.click();
+  await expect(input).toHaveValue("Second bracket is loose");
+  await input.fill("");
+  await dialog.getByRole("button", { name: "Stop here" }).click();
+  await expect(card.getByRole("button", { name: "Return to this" })).toBeVisible();
+  await expect(card).not.toContainText("Where I left off");
+
+  const after = await api<ItemDetailResponse>(request, `/items/${item.id}`);
+  expect(after).toEqual(before);
+});
+
 test("capturing from Now leaves the focused item in place", async ({ page, request }) => {
   await clearNow(request);
   const focusTitle = `Focused while capturing ${Date.now()}`;

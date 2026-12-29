@@ -104,3 +104,61 @@ it("reports inference failures rather than an empty list", async () => {
   });
   expect(await (await match()).json()).toMatchObject({ error: "ai_failed" });
 });
+
+it("intersects appeal with feasibility rather than letting one override the other", async () => {
+  const both = await create("Write a song");
+  await create("Build a bench");
+  await create("Read a book");
+  setModelRunner(async (_, input) => {
+    if (!("questions" in input)) throw new Error("expected decisions");
+    const unavailable = input.state.situation === situation ? "Build a bench" : "Read a book";
+    return {
+      answers: Object.fromEntries(
+        Object.entries(input.questions).map(([key, q]) => [
+          key,
+          { type: "noul", noul: Number(q.instructions.title !== unavailable) },
+        ]),
+      ),
+    };
+  });
+  const res = await api("POST", path, { situation, taste: "make" }, headers);
+  expect(await res.json()).toEqual({ ids: [both.id] });
+});
+
+it("contrasts against the actual hand, never sending or returning a put-away reference", async () => {
+  const passed = await create("Play bass");
+  const other = await create("Mop");
+  const later = await create("Out of season");
+  await api(
+    "POST",
+    `/items/${later.id}/resurface`,
+    { date: "2099-04-09", time_zone: "UTC" },
+    headers,
+  );
+  let context = "";
+  setModelRunner(async (_, input) => {
+    if (!("questions" in input)) throw new Error("expected decisions");
+    context = input.state.situation;
+    return { answers: { item0: { type: "noul", noul: 1 } } };
+  });
+  const res = await api(
+    "POST",
+    path,
+    { situation: "", steer: "different", from: [passed.id, later.id] },
+    headers,
+  );
+  expect(await res.json()).toEqual({ ids: [other.id] });
+  expect(context).toContain(passed.title);
+  expect(context).not.toContain(later.title);
+});
+
+it.each([
+  { taste: "constructor" },
+  { steer: "different" },
+  { steer: "easier", from: [] },
+  { steer: "fun", taste: "make", from: ["a"] },
+  { from: ["a"] },
+  { steer: "bogus", from: ["a"] },
+])("rejects malformed preference or steering %#", async (criteria) => {
+  expect((await api("POST", path, { situation, ...criteria }, headers)).status).toBe(400);
+});

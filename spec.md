@@ -15,7 +15,7 @@ A personal task backend with a strict process model, hosted on Cloudflare Worker
 
 **Non-goals (v1)**
 
-- Projects, areas, priorities, tags, subtasks, notes beyond a single free-text field.
+- Projects, areas, priorities, tags, subtasks, permanent notes beyond a single free-text field.
 - Habit tracking. Recurrence beyond "do this again in N days" on complete (§7.2).
 - Reading or writing any calendar.
 - Realtime sync (polling is fine).
@@ -267,8 +267,21 @@ POST  /items/:id/split      {items: [{title, size?, note?}, ...]}  1..20 items
 POST  /ai/draft-items       {purpose: 'look_followups' | 'split', text, context?}
                                          proposes items; writes nothing
                                          → {items: [{title, note, size}], model}
-POST  /ai/match-situation   {situation}  1..500 characters after trimming
+POST  /ai/match-situation   {situation, taste?, steer?, from?}
+                                         situation: up to 500 trimmed characters;
+                                         empty only with taste or steer
+                                         taste: quick, make, tinker, easy,
+                                         challenge, mindless or fun
+                                         instead of taste, steer: easier, fun or
+                                         different, with from: 1..3 distinct IDs
                                          → {ids: [...]} matching backlog IDs only
+POST  /ai/interests         {ids}        1..3 distinct pick IDs
+                                         → {bits: {id: question, ...}} for
+                                         available items with an angle only
+POST  /ai/approach          {item_id, barrier, avoid?}
+                                         open item; barrier: big, boring, mistake,
+                                         energy, stuck or unsure; avoid up to 20
+                                         prior suggestions → {suggestion}
 POST  /ai/first-step        {item_id, avoid?}
                                          suggests one small way in; writes nothing
                                          → {step}  null when the title already
@@ -295,7 +308,7 @@ GET   /stats?days=30
                                    -- plain event tallies in the window
 ```
 
-All transitions return the updated item. Completing, demoting, dropping or swapping out an item removes its pin (`prefs.focus_item`, if it is the pinned one) and its suggested step (`prefs.first_steps[id]`) in the same batch. `promote` additionally returns `{item, now: [...]}` so the client can render the Now list without a second call.
+All transitions return the updated item. Completing, demoting, dropping or swapping out an item removes its pin (`prefs.focus_item`, if it is the pinned one), suggested step (`prefs.first_steps[id]`) and resume text (`prefs.resume_notes[id]`) in the same batch. `promote` additionally returns `{item, now: [...]}` so the client can render the Now list without a second call.
 
 ### 7.3 Errors
 
@@ -338,6 +351,7 @@ The tabs are Now, Backlog, Pick and Done, with Help set apart.
    - Cards show size, due labels and Look timing, not elapsed age or last activity. Item detail shows history.
    - **Work on this** writes `started` the first time and pins the task in `prefs.focus_item`. **Return to this** only changes the pin. For Looks, **Start 15 minutes** writes `started`, starts the countdown and pins the item; only explicit Restart resets the clock. Rendering, polling and expanding the list write no start events.
    - The focused item comes first under **Doing**. Other Now items collapse behind a keyboard- and touch-accessible control with a count. **Leave focus** clears only the pin. Switching focus does not demote an item. **Put aside** still requires a reason and records a `demoted` event. The pin survives reload, and the API clears it when the item leaves Now; a pin naming an item that is not in Now is ignored, never written back. Preference failures roll back the optimistic focus and are surfaced; a failed `/start` never presents the task as started or focused.
+   - **That’s enough for now** on the focused item offers an optional line (up to 200 characters) about where work stopped. **Stop here** clears focus and saves, replaces or clears the line in a single preference patch. Empty means clear. Show it on the Now card, including after reload and **Return to this**. It does not change the item, history, start or Look clock. A failed save keeps the draft for retry.
 2. **Backlog**: open backlog items, oldest first. A sort control offers oldest first (the default), newest first, due soonest, and quickest first; undated and unsized items sort last, and age is always the tiebreak. The choice is stored as `prefs.backlog_sort` so it follows between devices. Ordering is a display choice the screen makes over the whole view the API returned, not a rule the API enforces. Cards omit elapsed age; due labels, size and a future bring-back day remain. Actions: **Add to Now** (with the swap dialog on `now_full`), **Complete**, **Bring back**, mark-look, drop. Items can go straight to Done without a free Now slot.
 3. **Search**: Backlog and Done each have a **Search** field over `GET /items?q=`. While it has text, its results replace the list, say which list each open item is on, and keep the row menu on backlog items. The text survives opening a result and coming back, but not a reload.
 4. **Done**: completed and dropped items, last 30 days, with a link to **Patterns**. A dropped item's detail page can restore it to the backlog.
@@ -354,18 +368,36 @@ Now**, and a menu with **Already did it**, **Bring back** and **Drop**, so
 picking is also where stale items get cleared out. Both of the first two use
 the normal swap flow, and success opens Now.
 
-The picker always shows a situation field above the draw, with quick
-situations (Cat on my lap, Desk, 15 minutes, Printlab, Woodshop) that
-check immediately when tapped. Only a quick situation or **Find matches**
-sends the situation and each backlog item's title, note excerpt, size and Look
-status to Workers AI. Ask whether the activity as written fits, not whether
-it matters. Draw randomly from the matches, not by confidence. Never save
-the situation, tag items or record activity. A new check replaces the matches;
-Clear restores the whole pool. Shuffling and polling never call AI. The Worker
+**Surprise me** opens a single random pick from the current pool without
+committing. **What sounds good?** offers A quick win, Make something, Tinker,
+Something easy, A challenge, Something mindless and Just have fun. Each can be
+used alone or with a situation (Cat on my lap, Desk, 15 minutes, Printlab,
+Woodshop, or free text). A chip checks immediately; tapping it again removes
+it. **Find matches** applies the text. **Less effort**, **More fun** and
+**Totally different** replace the preference, keep the applied situation and
+contrast against the visible picks. Prefer unseen alternatives and exclude the
+current hand. If none fit, say so and keep the hand.
+
+Only matching and steering send these criteria and each available backlog
+item's title, note excerpt, size and Look status to Workers AI. Check preference
+and feasibility separately and take the intersection. Draw randomly, not by
+confidence. Never save the criteria, tag items or record activity. **Clear**
+restores the whole pool. Shuffling, Surprise me and polling never call AI. The Worker
 adds a fixed description of places at home, so the garage woodshop and the
 printlab are not interchangeable, and says a phone is always at hand, so
 errands it can handle fit anywhere. The two place chips say the user is there
 to use the place, which keeps those errands out.
+
+**What’s interesting here?** sends only the current picks’ titles and note
+excerpts to Workers AI on request. Show one short question alongside each
+original title that has a creative choice or puzzle, never change the title.
+Skip routine chores and items without a hook. Leave the draw usable on failure.
+
+**I don’t wanna** on a pick or Now item offers six barriers. Only choosing one
+asks Workers AI for a brief, optional strategy based on that barrier and the
+item’s title and note. For risky work ask for observation or a question, not
+instructions. Allow retry, another suggestion, changing barriers and closing.
+These strategies and questions are transient, never recorded as first steps.
 
 **Where would I start?** is on an opened pick and on each item in Now. Only a
 tap sends that item's title and note to Workers AI. It answers with one small
@@ -395,7 +427,7 @@ Frontend must not implement any rule the API enforces; it only renders API error
 
 ## 11. Configuration
 
-Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (§14). Bindings: `DB` (D1), `AI` (Workers AI for drafting, situation matching and first steps).
+Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (§14). Bindings: `DB` (D1), `AI` (Workers AI for drafting, matching, questions, approaches and first steps).
 
 ## 12. Deferred (do not build in v1)
 
@@ -428,6 +460,9 @@ Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secr
 - Now shows **I chose to work on** above its items when nothing is focused, **Nothing picked.** when Now is empty, and an accessible **Now settings** button without a capacity count; numeric capacity appears only in the swap dialog when Now is full. Capture stays in the Now header. Opening and leaving Now with empty, focused, or full lists writes no events.
 - Opening the picker, inspecting an item, shuffling and leaving write nothing. Small backlogs show only available items; a failed fetch offers retry instead of an empty state. Polls update items without reshuffling.
 - Situation matching never includes items outside Backlog or put away until later. Empty matches are distinct from failures and never padded with unrelated picks. A failed check allows retry and leaves the whole draw usable. Leaving forgets the situation.
+- Combining a preference and a situation excludes picks that fit only one. Steering keeps the situation, excludes the current picks and saves nothing. Surprise me opens one item without starting it.
+- Interesting questions and barrier strategies require an explicit request, leave titles, notes and events unchanged, and distinguish failure from a quiet answer.
+- Stopping for now keeps the item started and in Now, with optional text that survives resuming but not leaving Now. Failure keeps the text for retry.
 - Asking where to start writes no event. A step chosen in Pick shows on the item in Now after a reload, asking about another item keeps it, and it is gone once the item leaves Now. A failed request offers a retry.
 - Now and Backlog cards omit elapsed age and last activity while keeping due labels, Look timing and size. Done and item detail retain history. Patterns retains its age and duration metrics.
 - **Leave focus** clears `prefs.focus_item` without changing the item or writing an item event, while **Put aside** remains a separate demotion requiring a reason. Focused Now shows the Doing slot with other items collapsed; switching focus does not demote.

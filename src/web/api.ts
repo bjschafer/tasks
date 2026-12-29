@@ -6,6 +6,8 @@
  */
 import type {
   ApiError,
+  ApproachBody,
+  ApproachResponse,
   AttentionResponse,
   CompleteBody,
   CompleteResponse,
@@ -17,6 +19,8 @@ import type {
   DropBody,
   FirstStepBody,
   FirstStepResponse,
+  InterestsBody,
+  InterestsResponse,
   Item,
   ItemDetailResponse,
   ItemsResponse,
@@ -211,6 +215,28 @@ export function matchSituation(
   signal: AbortSignal,
 ): Promise<SituationResponse> {
   return request<SituationResponse>("/ai/match-situation", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+export function suggestInterests(
+  body: InterestsBody,
+  signal: AbortSignal,
+): Promise<InterestsResponse> {
+  return request<InterestsResponse>("/ai/interests", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+export function suggestApproach(
+  body: ApproachBody,
+  signal: AbortSignal,
+): Promise<ApproachResponse> {
+  return request<ApproachResponse>("/ai/approach", {
     method: "POST",
     body: JSON.stringify(body),
     signal,

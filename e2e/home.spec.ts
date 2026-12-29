@@ -192,6 +192,195 @@ test("a failed check can retry and an empty match never offers an unrelated pick
   await expect(page.getByRole("img", { name: "Salem and Arya" })).toHaveCount(0);
 });
 
+// Pick against a stubbed model: every request body lands in `sent`.
+async function matcher(
+  page: Page,
+  titles: string[],
+  answer: (route: Route, ids: string[]) => Promise<unknown> = (route, ids) =>
+    route.fulfill({ json: { ids } }),
+) {
+  const items = titles.map((title) => pick(title, { state: "backlog" }));
+  await page.route("**/api/v1/items?view=backlog*", (route) => route.fulfill({ json: { items } }));
+  const sent: unknown[] = [];
+  await page.route("**/api/v1/ai/match-situation", (route) => {
+    sent.push(route.request().postDataJSON());
+    return answer(
+      route,
+      items.map((item) => item.id),
+    );
+  });
+  const requests = await visit(page, []);
+  await page.getByRole("link", { name: "Pick", exact: true }).click();
+  await expect(page.locator(".pick-title").first()).toBeVisible();
+  return { sent, requests };
+}
+
+const options = (count: number) => Array.from({ length: count }, (_, i) => `Option ${i}`);
+
+test("a taste combines with a situation and each can be taken back", async ({ page }) => {
+  const { sent } = await matcher(page, options(5));
+  const chip = (name: string) => page.getByRole("button", { name, exact: true });
+  const field = page.getByRole("textbox", { name: "What’s your situation?" });
+  expect(sent).toEqual([]);
+
+  await chip("Tinker").click();
+  await expect(page.getByText("Going for: Tinker.")).toBeVisible();
+  await expect(chip("Tinker")).toHaveAttribute("aria-pressed", "true");
+  await chip("Cat on my lap").click();
+  await expect(page.getByText("Things that fit “Cat on my lap”. Going for: Tinker.")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Salem and Arya" })).toBeVisible();
+  await chip("A challenge").click();
+  await expect(page.getByText("Going for: A challenge.")).toBeVisible();
+  await expect(chip("Tinker")).toHaveAttribute("aria-pressed", "false");
+  await chip("A challenge").click();
+  await expect(page.getByText(/Going for/)).toHaveCount(0);
+  await expect(page.getByText("Things that fit “Cat on my lap”.")).toBeVisible();
+  await chip("Tinker").click();
+  await expect(page.getByText(/Going for: Tinker/)).toBeVisible();
+  await chip("Cat on my lap").click();
+  await expect(page.getByText(/Things that fit/)).toHaveCount(0);
+  await expect(field).toHaveValue("");
+  await chip("Tinker").click();
+  await expect(page.getByText(/Or just take a random draw/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show me others" })).toBeVisible();
+
+  await field.fill("Too tired to stand");
+  await chip("Something easy").click();
+  await expect(
+    page.getByText("Things that fit “Too tired to stand”. Going for: Something easy."),
+  ).toBeVisible();
+  await chip("Clear").click();
+  await expect(field).toHaveValue("");
+  await expect(chip("Something easy")).toHaveAttribute("aria-pressed", "false");
+
+  expect(sent).toEqual([
+    { situation: "", taste: "tinker" },
+    { situation: "Cat on my lap", taste: "tinker" },
+    { situation: "Cat on my lap", taste: "challenge" },
+    { situation: "Cat on my lap" },
+    { situation: "Cat on my lap", taste: "tinker" },
+    { situation: "", taste: "tinker" },
+    { situation: "Too tired to stand", taste: "easy" },
+  ]);
+});
+
+test("the latest tap wins over a slower check", async ({ page }) => {
+  const held: (() => Promise<unknown>)[] = [];
+  await matcher(page, options(4), (route, ids) => {
+    if (held.length) return route.fulfill({ json: { ids } });
+    // The page has given up on this one by the time it is answered.
+    held.push(() => route.fulfill({ json: { ids: [] } }).catch(() => {}));
+    return Promise.resolve();
+  });
+  await page.getByRole("button", { name: "Cat on my lap" }).click();
+  await expect(page.getByRole("button", { name: "Checking…" })).toBeDisabled();
+  await page.getByRole("button", { name: "Desk" }).click();
+  const caption = page.getByText("Things that fit “At my desk with my computer”.");
+  await expect(caption).toBeVisible();
+  await held[0]!();
+  await expect(caption).toBeVisible();
+  await expect(page.locator(".pick-title")).toHaveCount(3);
+});
+
+test("steering keeps the situation and moves past the picks on screen", async ({ page }) => {
+  let mode: "all" | "same" | "fail" = "all";
+  let onScreen: string[] = [];
+  const { sent, requests } = await matcher(page, options(6), (route, ids) => {
+    if (mode === "fail") return route.fulfill({ status: 502 });
+    return route.fulfill({
+      json: { ids: mode === "same" ? onScreen.map((t) => t.replace(" ", "-")) : ids },
+    });
+  });
+  const titles = page.locator(".pick-title");
+  const steer = (name: string) => page.getByRole("button", { name, exact: true });
+  const idsOf = (list: string[]) => list.map((t) => t.replace(" ", "-")).sort();
+  const lastSent = () => sent.at(-1) as { from: string[] };
+
+  const first = await titles.allTextContents();
+  await steer("Totally different").click();
+  await expect(page.getByText("Going for: Totally different.")).toBeVisible();
+  await expect(titles).toHaveCount(3);
+  const second = await titles.allTextContents();
+  expect([...first, ...second].sort()).toEqual(options(6));
+  expect(lastSent()).toMatchObject({ situation: "", steer: "different" });
+  expect([...lastSent().from].sort()).toEqual(idsOf(first));
+
+  await page.getByRole("button", { name: "15 minutes" }).click();
+  await expect(page.getByText("Things that fit “I have about 15 minutes”.")).toBeVisible();
+  await page.getByRole("button", { name: "Tinker" }).click();
+  await expect(page.getByText(/Going for: Tinker/)).toBeVisible();
+  const tinker = await titles.allTextContents();
+  await steer("Less effort").click();
+  const easier = page.getByText(
+    "Things that fit “I have about 15 minutes”. Going for: Less effort.",
+  );
+  await expect(easier).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tinker" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  expect((await titles.allTextContents()).filter((title) => tinker.includes(title))).toEqual([]);
+  expect(lastSent()).toEqual({
+    situation: "I have about 15 minutes",
+    steer: "easier",
+    from: expect.any(Array),
+  });
+  expect([...lastSent().from].sort()).toEqual(idsOf(tinker));
+
+  onScreen = await titles.allTextContents();
+  mode = "same";
+  await steer("More fun").click();
+  await expect(page.getByText("Nothing else fits that. Keeping these picks.")).toBeVisible();
+  await expect(titles).toHaveText(onScreen);
+  await expect(easier).toBeVisible();
+
+  mode = "fail";
+  await steer("More fun").click();
+  await expect(page.getByRole("alert")).toContainText("Couldn’t find others");
+  await expect(titles).toHaveText(onScreen);
+  mode = "all";
+  await steer("More fun").click();
+  await expect(page.getByText(/Going for: More fun/)).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Never mind" }).click();
+  await page.getByRole("link", { name: "Pick", exact: true }).click();
+  await expect(page.getByText(/Or just take a random draw/)).toBeVisible();
+  expect(new Set(requests)).toEqual(new Set(["POST /api/v1/ai/match-situation"]));
+});
+
+test("a failed taste check can be retried as it was asked", async ({ page }) => {
+  let attempts = 0;
+  const { sent } = await matcher(page, options(2), (route, ids) =>
+    ++attempts === 1 ? route.fulfill({ status: 502 }) : route.fulfill({ json: { ids } }),
+  );
+  await page.getByRole("button", { name: "Make something" }).click();
+  await expect(page.getByRole("alert")).toContainText("Couldn’t check");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Going for: Make something.")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(sent).toEqual(Array(2).fill({ situation: "", taste: "make" }));
+});
+
+test("Surprise me draws one unseen pick and commits to nothing", async ({ page }) => {
+  const { sent, requests } = await matcher(page, options(5));
+  const titles = page.locator(".pick-title");
+  const surprise = page.getByRole("button", { name: "Surprise me" });
+  const first = await titles.allTextContents();
+  await surprise.click();
+  await expect(titles).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Do this now" })).toBeVisible();
+  const one = await titles.innerText();
+  await surprise.click();
+  await expect(titles).not.toHaveText([one]);
+  const two = await titles.innerText();
+  expect([...first, one, two].sort()).toEqual(options(5));
+  await page.getByRole("button", { name: "Shuffle again" }).click();
+  await expect(titles).toHaveCount(3);
+  expect(sent).toEqual([]);
+  expect(requests).toEqual([]);
+});
+
 test("Pick leaves out what is put away, and offers the rest whatever its size", async ({
   page,
 }) => {

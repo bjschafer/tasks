@@ -302,6 +302,7 @@ button:disabled {
   column-gap: 16px;
 }
 
+.approach,
 .first-step > div {
   flex-basis: 100%;
 }
@@ -315,6 +316,32 @@ button:disabled {
 
 .first-step button.pick-text {
   padding-inline: 0;
+}
+
+.resume-note,
+.approach p {
+  margin: 8px 0 0;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.approach,
+.pick-screen fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin-inline: 0;
+}
+
+.approach-barriers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.approach button.pick-text + button.pick-text {
+  margin-left: 16px;
 }
 
 .item-card-actions {
@@ -708,10 +735,40 @@ button.pick-text:hover {
   margin-top: 8px;
 }
 
-.pick-quick .chip {
+.pick-tastes {
+  justify-content: safe center;
+  gap: 4px;
+}
+
+.pick-quick .chip,
+.pick-tastes .chip,
+.approach-barriers .chip {
   border-color: var(--border);
   border-radius: 22px;
   padding-inline: 10px;
+}
+
+.pick-form .chip.active,
+.approach-barriers .chip.active {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--text);
+}
+
+.pick-form [role="alert"] p {
+  margin: 8px 0 0;
+}
+
+.pick-interests {
+  margin-top: -14px;
+}
+
+.pick-bit {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  color: var(--text-dim);
 }
 
 .pick-form .pick-caption {

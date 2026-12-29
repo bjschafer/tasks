@@ -2,6 +2,7 @@ import {
   DEMOTE_REASONS,
   FIRST_STEPS_PREF,
   FOCUS_ITEM_PREF,
+  RESUME_NOTES_PREF,
   SIZES,
   type CompleteBody,
   type DemoteBody,
@@ -36,15 +37,16 @@ async function reload(env: Env, id: string): Promise<Item> {
 }
 
 /** Forgets what prefs hold about `itemId` as it leaves Now: its pin, if it is
- * the pinned one, and its suggested first step. */
+ * the pinned one, its suggested first step and its "Where I left off" line. */
 function forgetInNow(env: Env, user: UserRow, itemId: string): D1PreparedStatement[] {
   const pin = `$.${FOCUS_ITEM_PREF}`;
   return [
     env.DB.prepare(
       "UPDATE users SET prefs = json_remove(prefs, ?) WHERE email = ? AND json_extract(prefs, ?) = ?",
     ).bind(pin, user.email, pin, itemId),
-    env.DB.prepare("UPDATE users SET prefs = json_remove(prefs, ?) WHERE email = ?").bind(
+    env.DB.prepare("UPDATE users SET prefs = json_remove(prefs, ?, ?) WHERE email = ?").bind(
       `$.${FIRST_STEPS_PREF}."${itemId}"`,
+      `$.${RESUME_NOTES_PREF}."${itemId}"`,
       user.email,
     ),
   ];

@@ -1,7 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import type { Item } from "../src/shared/api";
-import { setModelRunner } from "../src/worker/ai";
-import type { FirstStepInput } from "../src/worker/first-step";
+import { setModelRunner, type SuggestionInput } from "../src/worker/ai";
 import { api, as, OWNER, serviceHeaders } from "./helpers";
 
 const path = "/ai/first-step";
@@ -20,9 +19,9 @@ it("suggests a step from the item's title and note without recording anything", 
   const item = await create("Adjust the shelf", "Left bracket goes up 4mm");
   const history = async () => (await api("GET", "/events", undefined, headers)).json();
   const before = await history();
-  let sent: FirstStepInput | undefined;
+  let sent: SuggestionInput | undefined;
   setModelRunner(async (_, input) => {
-    sent = input as FirstStepInput;
+    sent = input as SuggestionInput;
     return reply(" Clear the shelf \u2014 then look at the left bracket. ");
   });
   const res = await api("POST", path, { item_id: item.id }, headers);
@@ -57,7 +56,7 @@ it("passes along the steps already seen", async () => {
   const item = await create("Organize filament");
   const avoid = ["Pick up one spool."];
   setModelRunner(async (_, input) => {
-    const { already_suggested } = JSON.parse((input as FirstStepInput).messages[1]!.content);
+    const { already_suggested } = JSON.parse((input as SuggestionInput).messages[1]!.content);
     return reply(`Not ${already_suggested}`);
   });
   const res = await api("POST", path, { item_id: item.id, avoid }, headers);

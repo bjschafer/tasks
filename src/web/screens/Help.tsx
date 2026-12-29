@@ -43,17 +43,30 @@ export function Help() {
           </li>
         </ul>
         <p>
-          To narrow it down, tap a quick situation like <strong>Cat on my lap</strong>, or describe
-          your own, such as “I’ve got my phone and ten quiet minutes,” and choose{" "}
-          <strong>Find matches</strong>. Only those send your situation and backlog details (titles,
-          note excerpts, sizes and Looks) to Workers AI. It checks what might fit, not what’s
-          important. Shuffling those matches stays on this device. Leaving forgets the situation.
+          Try a mood like <strong>Tinker</strong> or <strong>A quick win</strong>. Combine it with a
+          situation like <strong>Cat on my lap</strong>, or describe your own and choose{" "}
+          <strong>Find matches</strong>. Tap a selected chip again to take it off.
+        </p>
+        <p>
+          Not quite right? Try <strong>Less effort</strong>, <strong>More fun</strong> or{" "}
+          <strong>Totally different</strong>. These replace the mood but keep your situation.{" "}
+          <strong>Surprise me</strong> opens just one pick without committing you to it.
+        </p>
+        <p>
+          Matching and steering ask Workers AI about your available backlog (titles, note excerpts,
+          sizes and Looks). Shuffling stays on this device. Leaving forgets your choices.{" "}
+          <strong>What’s interesting here?</strong> asks about just the picks on screen. It might
+          find a question worth exploring, or leave a title alone.
         </p>
         <p>
           Not sure how to begin? <strong>Where would I start?</strong> suggests one small first
           step, using the title and any notes you’ve left yourself. It’s on an opened pick and on
           everything in Now. A step you like comes along when you add the item to Now, and goes away
           when the item leaves.
+        </p>
+        <p>
+          Already know how to start? <strong>I don’t wanna</strong> lets you name what’s in the way
+          and try one idea for getting around it. Close it and it’s forgotten.
         </p>
       </section>
 
@@ -89,6 +102,12 @@ export function Help() {
           <li>
             <strong>Work on this</strong> pins one item under <strong>Doing</strong> and tucks the
             rest away. <strong>Leave focus</strong> unpins it but keeps it in Now.
+          </li>
+          <li>
+            <strong>That’s enough for now</strong> lets you leave yourself a line about where you
+            stopped. The item stays in Now. Use <strong>Return to this</strong> to pick it up again.
+            Stop with a blank line to clear it, or it goes away when the item leaves Now. A Look’s
+            clock keeps running.
           </li>
           <li>
             <strong>Complete</strong> marks it done.
@@ -149,8 +168,9 @@ export function Help() {
           them, remove the ones you don’t want, and nothing is created until you confirm.
         </p>
         <p>
-          <strong>Where would I start?</strong> sends that one item’s title and note to Workers AI,
-          only when you tap it. It hasn’t seen the actual thing, so trust yourself over it.
+          Asking where to start or choosing what’s in the way sends that item’s title and note to
+          Workers AI, along with your choice and any suggestions to avoid. It hasn’t seen the actual
+          thing, so trust yourself over it.
         </p>
       </section>
 

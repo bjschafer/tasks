@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { draftItems } from "./ai";
+import { approach } from "./approach";
 import { getAttention } from "./attention";
 import { authMiddleware } from "./auth";
 import type { AuthVars } from "./db";
@@ -7,6 +8,7 @@ import { getDigest, runDigest } from "./digest";
 import { ApiError } from "./errors";
 import { listEvents } from "./events";
 import { firstStep } from "./first-step";
+import { interests } from "./interests";
 import { createItem, getItem, listItems, patchItem } from "./items";
 import { getPushKey, subscribe, unsubscribe } from "./push";
 import { cancelResurface, scheduleResurface } from "./resurfacing";
@@ -65,6 +67,8 @@ api.delete("/push/subscriptions", unsubscribe);
 api.post("/ai/draft-items", draftItems);
 api.post("/ai/match-situation", matchSituation);
 api.post("/ai/first-step", firstStep);
+api.post("/ai/interests", interests);
+api.post("/ai/approach", approach);
 
 const app = new Hono<{ Bindings: Env; Variables: AuthVars }>();
 app.route("/api/v1", api);

@@ -285,11 +285,16 @@ describe("complete", () => {
 describe("what prefs hold about an item in Now", () => {
   const held = async () => {
     const res = await api("GET", "/me", undefined, await as(OWNER));
-    const { focus_item, first_steps } = ((await res.json()) as Me).prefs;
-    return { focus_item, first_steps };
+    const { focus_item, first_steps, resume_notes } = ((await res.json()) as Me).prefs;
+    return { focus_item, first_steps, resume_notes };
   };
-  const hold = async (focus_item: string, first_steps: Record<string, string>) =>
-    api("PATCH", "/me", { prefs: { focus_item, first_steps } }, await as(OWNER));
+  const hold = async (focus_item: string, byItem: Record<string, string>) =>
+    api(
+      "PATCH",
+      "/me",
+      { prefs: { focus_item, first_steps: byItem, resume_notes: byItem } },
+      await as(OWNER),
+    );
   const inNow = async () => {
     const item = await createItem();
     await api("POST", `/items/${item.id}/promote`, undefined, await as(OWNER));
@@ -305,9 +310,10 @@ describe("what prefs hold about an item in Now", () => {
     const item = await inNow();
     await hold(item.id, { [item.id]: "Open it", [other.id]: "Look at it" });
     await api("POST", `/items/${other.id}/${action}`, body, await as(OWNER));
-    expect(await held()).toEqual({ focus_item: item.id, first_steps: { [item.id]: "Open it" } });
+    const kept = { [item.id]: "Open it" };
+    expect(await held()).toEqual({ focus_item: item.id, first_steps: kept, resume_notes: kept });
     await api("POST", `/items/${item.id}/${action}`, body, await as(OWNER));
-    expect(await held()).toEqual({ first_steps: {} });
+    expect(await held()).toEqual({ first_steps: {}, resume_notes: {} });
   });
 
   it("clears when that item is swapped out", async () => {
@@ -316,7 +322,7 @@ describe("what prefs hold about an item in Now", () => {
     await hold(item.id, { [item.id]: "Open it" });
     const next = await createItem();
     await api("POST", `/items/${next.id}/promote`, { swap_out: item.id }, await as(OWNER));
-    expect(await held()).toEqual({ first_steps: {} });
+    expect(await held()).toEqual({ first_steps: {}, resume_notes: {} });
   });
 });
 

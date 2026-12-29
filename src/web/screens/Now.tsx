@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { DemoteReason, Item } from "../../shared/api";
-import { FIRST_STEPS_PREF, FOCUS_ITEM_PREF } from "../../shared/api";
+import { FIRST_STEPS_PREF, FOCUS_ITEM_PREF, RESUME_NOTES_PREF } from "../../shared/api";
 import { useApp } from "../App";
 import { cancelResurface, demoteItem, getItems, startItem } from "../api";
 import { Attention } from "../components/Attention";
 import { CaptureForm } from "../components/CaptureForm";
+import { EnoughDialog } from "../components/EnoughDialog";
 import { FirstStep } from "../components/FirstStep";
 import { useItemActions } from "../components/ItemActions";
 import { ItemCard } from "../components/ItemCard";
@@ -17,11 +18,12 @@ import { useAttention, usePolling } from "../hooks";
 import { useRouter } from "../router";
 
 export function Now() {
-  const { me, refreshMe, reportError, setPref, setFirstStep } = useApp();
+  const { me, refreshMe, reportError, setPref, setFirstStep, stopForNow } = useApp();
   const { route } = useRouter();
   const { data, loading, error, refetch } = usePolling(() => getItems({ view: "now" }), []);
   const { dates, refresh: refreshDates, retry: retryDates } = useAttention();
   const [demoteTarget, setDemoteTarget] = useState<Item | null>(null);
+  const [stopTarget, setStopTarget] = useState<Item | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [othersState, setOthersState] = useState<{ focusId: string | null; open: boolean }>({
@@ -47,6 +49,7 @@ export function Now() {
   const rest = focused ? items.filter((i) => i.id !== focused.id) : items;
   const othersOpen = othersState.focusId === focusId && othersState.open;
   const firstSteps = me.prefs[FIRST_STEPS_PREF] as Record<string, string> | undefined;
+  const resumeNotes = me.prefs[RESUME_NOTES_PREF] as Record<string, string> | undefined;
 
   const rememberStart = (item: Item) => {
     const startedAt = item.started_at;
@@ -138,6 +141,11 @@ export function Now() {
                 onError={reportError}
               />
             )}
+            {resumeNotes?.[item.id] && (
+              <p className="resume-note">
+                <strong>Where I left off:</strong> {resumeNotes[item.id]}
+              </p>
+            )}
             <FirstStep
               item={item}
               step={firstSteps?.[item.id] ?? null}
@@ -169,6 +177,16 @@ export function Now() {
             >
               Complete
             </button>
+            {isFocused && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={focusPending !== null}
+                onClick={() => setStopTarget(item)}
+              >
+                That’s enough for now
+              </button>
+            )}
             <button type="button" className="secondary" onClick={() => setDemoteTarget(item)}>
               Put aside
             </button>
@@ -302,6 +320,17 @@ export function Now() {
         onSelect={handleDemote}
         onClose={() => setDemoteTarget(null)}
       />
+      {stopTarget && (
+        <EnoughDialog
+          item={stopTarget}
+          initialNote={resumeNotes?.[stopTarget.id] ?? ""}
+          onSave={async (item, note) => {
+            await stopForNow(item.id, note);
+            setStopTarget(null);
+          }}
+          onClose={() => setStopTarget(null)}
+        />
+      )}
       {actions.dialogs}
       <NowSettingsDialog
         open={settingsOpen}

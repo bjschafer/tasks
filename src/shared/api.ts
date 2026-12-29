@@ -167,11 +167,37 @@ export interface SplitBody {
 }
 
 // ---- Workers AI -----------------------------------------------------------
+export type PickTaste = "quick" | "make" | "tinker" | "easy" | "challenge" | "mindless" | "fun";
+export type PickSteer = "easier" | "fun" | "different";
+
 export interface SituationBody {
   situation: string;
+  taste?: PickTaste;
+  steer?: PickSteer;
+  /** Picks to contrast against when steering. */
+  from?: string[];
 }
 export interface SituationResponse {
   ids: string[];
+}
+
+export interface InterestsBody {
+  ids: string[];
+}
+export interface InterestsResponse {
+  /** Only picks with an interesting angle, keyed by item id. */
+  bits: Record<string, string>;
+}
+
+export const BARRIERS = ["big", "boring", "mistake", "energy", "stuck", "unsure"] as const;
+export type Barrier = (typeof BARRIERS)[number];
+export interface ApproachBody {
+  item_id: string;
+  barrier: Barrier;
+  avoid?: string[];
+}
+export interface ApproachResponse {
+  suggestion: string;
 }
 
 export interface FirstStepBody {
@@ -274,6 +300,8 @@ export interface StatsResponse extends StatsBucket {
 export const FOCUS_ITEM_PREF = "focus_item";
 /** Suggested first steps for items in Now, by item id. */
 export const FIRST_STEPS_PREF = "first_steps";
+/** Where the owner left off, while the item remains in Now. */
+export const RESUME_NOTES_PREF = "resume_notes";
 /** Local hour (0..23) to send the daily digest; absent or null means off (spec §15). */
 export const DIGEST_HOUR_PREF = "digest_hour";
 /** IANA time zone the digest hour is in, e.g. "America/Chicago". */
