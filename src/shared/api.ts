@@ -103,7 +103,7 @@ export interface ItemEvent {
 }
 
 /** `spawn`, `split` and `repeat` are only ever set server-side (complete / split). */
-export type CreateSource = "web" | "shortcut" | "share" | "spawn" | "split" | "repeat";
+export type CreateSource = "web" | "shortcut" | "share" | "hermes" | "spawn" | "split" | "repeat";
 
 // ---- request bodies -------------------------------------------------------
 

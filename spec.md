@@ -133,24 +133,24 @@ Demote reasons: `blocked`, `not_today`, `wrong_size`, `swapped`.
 
 Written on every transition. `payload` fields listed per type.
 
-| type                                                       | payload                                                                                    |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `created`                                                  | `{source, due_at?}`; source is `web`, `shortcut`, `share`, `spawn`, `split`, or `repeat`   |
-| `intent_changed` / `reviewed`                              | no longer written; kept in the history of items from when ideas and check-ins existed      |
-| `edited`                                                   | `{changed: [field,...]}`                                                                   |
-| `claimed` / `reassigned`                                   | no longer written; kept in the history of items from when the list was shared              |
-| `marked_look` / `unmarked_look`                            | `{}`                                                                                       |
-| `promoted`                                                 | `{swap_out?: item_id}`                                                                     |
-| `demoted`                                                  | `{reason}`                                                                                 |
-| `completed`                                                | `{found?, spawned?: item_id[], minutes_in_now?}`; the minutes only when completed from Now |
-| `dropped`                                                  | `{reason?, into?: item_id[]}`                                                              |
-| `restored`                                                 | `{}`                                                                                       |
-| `split`                                                    | `{into: item_id[]}`                                                                        |
-| `calendar_written` / `calendar_deleted` / `calendar_error` | no longer written; kept in the history of items from when there was a calendar             |
-| `promote_rejected`                                         | `{code}` (the 409 code; feeds `cap_hit_rate`)                                              |
-| `started`                                                  | `{}` (work began on a Now item; for a Look, its clock was started)                         |
-| `resurface_scheduled`                                      | `{date, time_zone, resurface_at}`                                                          |
-| `resurface_canceled`                                       | `{date}`                                                                                   |
+| type                                                       | payload                                                                                            |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `created`                                                  | `{source, due_at?}`; source is `web`, `shortcut`, `share`, `hermes`, `spawn`, `split`, or `repeat` |
+| `intent_changed` / `reviewed`                              | no longer written; kept in the history of items from when ideas and check-ins existed              |
+| `edited`                                                   | `{changed: [field,...]}`                                                                           |
+| `claimed` / `reassigned`                                   | no longer written; kept in the history of items from when the list was shared                      |
+| `marked_look` / `unmarked_look`                            | `{}`                                                                                               |
+| `promoted`                                                 | `{swap_out?: item_id}`                                                                             |
+| `demoted`                                                  | `{reason}`                                                                                         |
+| `completed`                                                | `{found?, spawned?: item_id[], minutes_in_now?}`; the minutes only when completed from Now         |
+| `dropped`                                                  | `{reason?, into?: item_id[]}`                                                                      |
+| `restored`                                                 | `{}`                                                                                               |
+| `split`                                                    | `{into: item_id[]}`                                                                                |
+| `calendar_written` / `calendar_deleted` / `calendar_error` | no longer written; kept in the history of items from when there was a calendar                     |
+| `promote_rejected`                                         | `{code}` (the 409 code; feeds `cap_hit_rate`)                                                      |
+| `started`                                                  | `{}` (work began on a Now item; for a Look, its clock was started)                                 |
+| `resurface_scheduled`                                      | `{date, time_zone, resurface_at}`                                                                  |
+| `resurface_canceled`                                       | `{date}`                                                                                           |
 
 `started` changes no state.
 
@@ -334,6 +334,8 @@ list stopped being shared.)
 **iOS Shortcut**: share sheet + Siri. `POST /items` with service token headers (`CF-Access-Client-Id`, `CF-Access-Client-Secret`) and `Idempotency-Key = UUID`. Body `{title, note?, due_at?}`. No other fields; capture is deliberately dumb.
 
 **Android**: PWA registered as a Web Share Target, opening the same quick-add form. Distinct `title`, `text`, and `url` inputs are combined in that order without duplicating identical content. Fallback: a bookmarked quick-add page in the PWA.
+
+**Hermes** (the owner's Telegram assistant): `POST /items` with its own service token and `source: hermes`, only when the owner asks. It passes on their words, not its own rewrite of them.
 
 Capture stays dumb on purpose: no sizing, no splitting, no AI at the point of capture. It needs only a title. A blob captured in a hurry gets broken into items later, in-app, via `POST /items/:id/split` (§7.2).
 

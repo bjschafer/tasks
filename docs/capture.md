@@ -1,6 +1,6 @@
 # Capture clients
 
-Both clients call `POST https://tasks.cmdcentral.net/api/v1/items` (spec §9). Capture is deliberately dumb: title, optional note, optional due date. Everything lands in the backlog.
+Every client calls `POST https://tasks.cmdcentral.net/api/v1/items` (spec §9). Capture is deliberately dumb: title, optional note, optional due date. Everything lands in the backlog.
 
 ## Service token
 
@@ -13,6 +13,8 @@ bao kv get -mount=kv cloudflare/access-service-tokens/tasks-capture
 ```
 
 Service-token requests act as the owner and may only call `POST /items`. The Worker rejects any other route with 403.
+
+Hermes has a token of its own, `tasks_hermes`, published next to this one as `tasks-hermes`.
 
 ## iOS Shortcut
 

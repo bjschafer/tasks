@@ -21,7 +21,7 @@ import { newId } from "./ids";
 import { attachStartedAt } from "./now-meta";
 import { activeResurfacesForBacklog, attachActiveResurface } from "./resurfacing";
 
-const CREATE_SOURCES: readonly CreateSource[] = ["web", "shortcut", "share"];
+const CREATE_SOURCES: readonly CreateSource[] = ["web", "shortcut", "share", "hermes"];
 const IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 function isValidSize(v: unknown): v is Item["size"] {
