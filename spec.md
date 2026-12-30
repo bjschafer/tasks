@@ -44,7 +44,7 @@ Android share ─┤  (Access service token)
 
 - **Hosting:** one Worker serving both the API (`/api/v1`) and the PWA as static assets, one D1 database. Custom domain in the existing Cloudflare zone.
 - **Auth:** Cloudflare Access application covering the hostname. Identity providers: Authentik (generic OIDC) and one-time PIN. Access policy: allow-list of one email, the owner's. The Worker validates `Cf-Access-Jwt-Assertion` against the team's public keys on every request, and the `email` claim must equal `OWNER_EMAIL`; any other identity gets `403`. The Worker never contacts Authentik.
-- **Service auth:** Access service tokens for capture clients (Shortcut, Android share target). Service-token requests carry no email and act as the owner. Service tokens may only call `POST /items`.
+- **Service auth:** Access service tokens for capture clients (Shortcut, Android share target) and Hermes. Service-token requests carry no email and act as the owner. Service tokens may only call `POST /items`, except Hermes' token, which has the few more routes in §7.1.
 - **Sessions:** Access session duration set long (e.g. 30 days) so an Authentik outage during an existing session is not noticed.
 
 ## 3. The user
@@ -170,7 +170,14 @@ Base path `/api/v1`. JSON in and out. All timestamps ISO 8601 UTC.
 ### 7.1 Auth on every request
 
 1. If `Cf-Access-Jwt-Assertion` present: verify signature, audience, expiry. Actor = `email` claim, which must equal `OWNER_EMAIL`, else `403`. Create the owner's user row on first sight.
-2. Else if a valid Access service token was used (the JWT carries `common_name` and no email): act as the owner. Only `POST /items` is permitted; anything else → `403`.
+2. Else if a valid Access service token was used (the JWT carries `common_name`, the token's client ID, and no email): act as the owner. Only `POST /items` is permitted; anything else → `403`. The token whose client ID is `HERMES_CLIENT_ID` may also call:
+   - `GET /items`, `GET /items/:id` and `GET /attention`
+   - `PATCH /items/:id` with `due_at` only
+   - `POST /items/:id/resurface`
+   - `POST /items/:id/complete` with `found` only, so no follow-ups or repeats
+
+   A body naming any other field is `403`.
+
 3. Else → `401`.
 
 ### 7.2 Endpoints
@@ -335,7 +342,7 @@ list stopped being shared.)
 
 **Android**: PWA registered as a Web Share Target, opening the same quick-add form. Distinct `title`, `text`, and `url` inputs are combined in that order without duplicating identical content. Fallback: a bookmarked quick-add page in the PWA.
 
-**Hermes** (the owner's Telegram assistant): `POST /items` with its own service token and `source: hermes`, only when the owner asks. It passes on their words, not its own rewrite of them.
+**Hermes** (the owner's Telegram assistant): `POST /items` with its own service token and `source: hermes`, only when the owner asks. It passes on their words, not its own rewrite of them. Also on request, it reads and searches items, finishes one, or changes its due or bring-back day (§7.1). It cannot drop, delete, promote or reword anything.
 
 Capture stays dumb on purpose: no sizing, no splitting, no AI at the point of capture. It needs only a title. A blob captured in a hurry gets broken into items later, in-app, via `POST /items/:id/split` (§7.2).
 
@@ -448,7 +455,7 @@ Vars (`wrangler.jsonc`): `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`. Secr
 - Promoting an item with no size succeeds and leaves it unsized.
 - Completing a look without `found` returns `needs_found`; with `found` and `spawn` creates a linked backlog item.
 - Setting `due_at` on an item makes no external call.
-- An Access identity other than `OWNER_EMAIL` gets `403`. A service token acts as the owner and may only `POST /items`.
+- An Access identity other than `OWNER_EMAIL` gets `403`. A service token acts as the owner and may only `POST /items`; the Hermes token may also read, finish and reschedule, and gets `403` for anything else, including a `PATCH` naming a title.
 - `/stats` returns non-null numbers after ten transitions.
 - `GET /items?q=` finds completed and dropped items older than 30 days, matches words in any order across title, note and findings, treats `%` and `_` as text, and rejects a blank query.
 - `PATCH /me {prefs}` changes only the keys it names. Opening the app with a pin whose item has left Now sends no write.

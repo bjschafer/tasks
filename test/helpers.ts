@@ -35,9 +35,9 @@ export async function as(email: string): Promise<Record<string, string>> {
 }
 
 /** Headers for a service-token request (no email, common_name only). */
-export async function serviceHeaders(): Promise<Record<string, string>> {
+export async function serviceHeaders(clientId = "capture-client"): Promise<Record<string, string>> {
   return {
-    "Cf-Access-Jwt-Assertion": await signToken({ common_name: "capture-client" }),
+    "Cf-Access-Jwt-Assertion": await signToken({ common_name: clientId }),
   };
 }
 

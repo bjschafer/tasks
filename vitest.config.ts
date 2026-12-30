@@ -39,6 +39,7 @@ export default defineConfig({
                   "BCOFHQihoqmA7uH9p__oLRaFLRqPWsMs-dgDdx6NmgBGlQ2ULSLr7NDFz5scVPfbuXiNtlCO3CtrC8w7U6ftpMA",
                 VAPID_PRIVATE_KEY: "YPh5Yd0YFiFcsGfl6PbQnasiJpvmGOEhd4s50_BQ49g",
                 VAPID_SUBJECT: "mailto:test@tasks.test",
+                HERMES_CLIENT_ID: "hermes-client",
               },
             },
           }),

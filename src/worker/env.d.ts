@@ -11,6 +11,8 @@ interface Env {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+  // Access client ID of the Hermes service token. Unset leaves it capture-only.
+  HERMES_CLIENT_ID?: string;
 }
 
 declare namespace Cloudflare {
@@ -19,5 +21,6 @@ declare namespace Cloudflare {
     VAPID_PUBLIC_KEY?: string;
     VAPID_PRIVATE_KEY?: string;
     VAPID_SUBJECT?: string;
+    HERMES_CLIENT_ID?: string;
   }
 }

@@ -12,9 +12,15 @@ bao login -method=oidc
 bao kv get -mount=kv cloudflare/access-service-tokens/tasks-capture
 ```
 
-Service-token requests act as the owner and may only call `POST /items`. The Worker rejects any other route with 403.
+Service-token requests act as the owner and, Hermes aside, may only call `POST /items`. The Worker rejects any other route with 403.
 
-Hermes has a token of its own, `tasks_hermes`, published next to this one as `tasks-hermes`.
+Hermes has a token of its own, `tasks_hermes`, published next to this one as `tasks-hermes`. It may also read and search items, finish one, and change its due or bring-back day (spec §7.1), once the Worker knows its client ID:
+
+```sh
+bao kv get -mount=kv -field=client_id cloudflare/access-service-tokens/tasks-hermes | bunx wrangler secret put HERMES_CLIENT_ID
+```
+
+Run that again after replacing the token.
 
 ## iOS Shortcut
 

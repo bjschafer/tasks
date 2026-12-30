@@ -53,6 +53,60 @@ describe("auth", () => {
     expect(res.status).toBe(403);
   });
 
+  it("the Hermes token can search, read, reschedule and finish", async () => {
+    const hermes = await serviceHeaders("hermes-client");
+    const created = await api("POST", "/items", { title: "replace filter" }, hermes);
+    const { id } = (await created.json()) as Item;
+
+    const calls: [string, string, unknown?][] = [
+      ["GET", "/items?q=filter"],
+      ["GET", "/items?view=backlog"],
+      ["GET", `/items/${id}`],
+      ["GET", "/attention"],
+      ["PATCH", `/items/${id}`, { due_at: "2027-01-05" }],
+      ["POST", `/items/${id}/resurface`, { date: "2027-01-05", time_zone: "America/Chicago" }],
+      ["POST", `/items/${id}/complete`, {}],
+    ];
+    for (const [method, path, body] of calls) {
+      const res = await api(method, path, body, hermes);
+      expect(res.status, `${method} ${path}`).toBe(200);
+    }
+  });
+
+  it("the Hermes token cannot drop, rearrange or edit anything else", async () => {
+    const hermes = await serviceHeaders("hermes-client");
+    const created = await api("POST", "/items", { title: "keep me" }, hermes);
+    const { id } = (await created.json()) as Item;
+
+    const calls: [string, string, unknown?][] = [
+      ["POST", `/items/${id}/drop`, {}],
+      ["POST", `/items/${id}/promote`, {}],
+      ["DELETE", `/items/${id}/resurface`],
+      ["PATCH", `/items/${id}`, { due_at: "2027-01-05", title: "renamed" }],
+      ["PATCH", `/items/${id}`, ["title"]],
+      ["POST", `/items/${id}/complete`, { spawn: { title: "extra" } }],
+      ["POST", `/items/${id}/complete`, { repeat: { after_days: 1, time_zone: "UTC" } }],
+      ["GET", "/me"],
+    ];
+    for (const [method, path, body] of calls) {
+      const res = await api(method, path, body, hermes);
+      expect(res.status, `${method} ${path}`).toBe(403);
+    }
+
+    const after = await api("GET", `/items/${id}`, undefined, hermes);
+    expect(await after.json()).toMatchObject({ title: "keep me", state: "backlog", due_at: null });
+  });
+
+  it("capture tokens cannot finish or reschedule", async () => {
+    const capture = await serviceHeaders();
+    const created = await api("POST", "/items", { title: "captured" }, capture);
+    const { id } = (await created.json()) as Item;
+
+    expect((await api("POST", `/items/${id}/complete`, {}, capture)).status).toBe(403);
+    const patch = await api("PATCH", `/items/${id}`, { due_at: "2027-01-05" }, capture);
+    expect(patch.status).toBe(403);
+  });
+
   it("unknown /api route is 404 not_found", async () => {
     const res = await api("GET", "/nope", undefined, await as(OWNER));
     expect(res.status).toBe(404);
